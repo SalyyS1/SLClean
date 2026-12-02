@@ -5,7 +5,7 @@
 Xem ổ đĩa Windows của bạn thật sự chứa gì, rồi lấy lại chỗ mà không phải đoán: cache và
 artifact build, app lâu không mở, thư mục app đã gỡ để sót, file đơn lẻ nặng nhất, file trùng
 nhau từng byte, mục tự chạy cùng Windows, và nhật ký cho biết cái gì đã phình ra từ lần trước.
-Desktop app (Tauri 2 + Rust), song ngữ Việt/Anh, không quảng cáo, không gửi dữ liệu đi đâu, và
+Desktop app (Tauri 2 + Rust), song ngữ Việt/Anh, không quảng cáo, không gửi dữ liệu máy bạn đi đâu (kết nối mạng duy nhất là hỏi GitHub Releases có bản mới không — tắt được trong Cài đặt — và tải bản cập nhật khi bạn bấm; bản tải về chỉ được chạy khi mã SHA-256 khớp `SHA256SUMS.txt` của cùng bản phát hành), và
 không có bước nào tự xoá: bạn tick, bạn xác nhận, rồi nó mới xoá.
 
 **Tải bản dùng ngay** ở trang [Releases](../../releases): `SLClean_<version>_x64-setup.exe`
@@ -164,7 +164,10 @@ nào trỏ thư mục cài vào đó, tên thư mục không khớp tên/hãng a
 gói Store và exe đã chạy 6 tháng qua), không có tiến trình chạy từ đó. Thư mục Windows, tool
 dev và mọi thứ đã có mục riêng trong tab Dọn dẹp không bao giờ được nêu.
 
-Mỗi mục có nhãn vùng, `có exe` (app portable, xem kỹ) và lần mở cuối nếu Windows từng ghi; mục
+Mỗi mục có nhãn vùng, `có exe` (tìm trong ba cấp thư mục đầu, vì app portable hay để exe trong
+`bin\`; xem kỹ) và lần mở cuối nếu Windows từng ghi. Chỉ gắn **xoá an toàn** khi không có exe,
+Windows chưa từng ghi lần mở, không gì trong ba cấp đầu được ghi trong 30 ngày và soi được trọn
+thư mục; còn lại là **xem lại**. Mục
 trong Program Files/ProgramData cần admin. Tick rồi dọn bằng nút ở thanh trái như mục cache, cả
 thư mục bị xoá (không giữ gốc). Đây là heuristic: luôn xem tên trước khi tick.
 
