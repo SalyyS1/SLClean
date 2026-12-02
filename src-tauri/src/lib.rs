@@ -42,6 +42,7 @@ mod shortcuts;
 #[cfg(windows)]
 mod single_instance;
 mod sizer;
+mod tree_probe;
 #[cfg(windows)]
 mod startup;
 pub mod startup_audit;
