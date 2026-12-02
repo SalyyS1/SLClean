@@ -88,12 +88,39 @@ fn guard_lists() -> (Vec<String>, Vec<String>) {
     (exact, prefix)
 }
 
+/// Cache/log/dump dưới %SystemRoot% mà danh mục được phép dọn (khi chạy admin). Mọi thứ khác
+/// dưới %SystemRoot% vẫn bị chặn. Đường dẫn tương đối, chữ thường, phân cách `\`.
+const SYSTEM_ROOT_CLEANABLE: &[&str] = &[
+    "temp",
+    "softwaredistribution\\download",
+    "softwaredistribution\\deliveryoptimization",
+    "serviceprofiles\\networkservice\\appdata\\local\\microsoft\\windows\\deliveryoptimization\\cache",
+    "logs\\cbs",
+    "livekernelreports",
+    "minidump",
+    "memory.dmp",
+];
+
+/// `path` nằm trong (hoặc chính là) một vị trí của `SYSTEM_ROOT_CLEANABLE`.
+fn is_cleanable_system_cache(path: &Path) -> bool {
+    let Some(sr) = std::env::var_os("SystemRoot").map(|v| lower(Path::new(&v))) else { return false };
+    let target = lower(path);
+    SYSTEM_ROOT_CLEANABLE.iter().any(|rel| {
+        let base = format!("{sr}\\{rel}");
+        target == base || target.starts_with(&format!("{base}\\"))
+    })
+}
+
 /// Đường dẫn không bao giờ được xoá dù UI gửi gì: gốc ổ đĩa và một cấp dưới gốc, thư mục
 /// Windows/Program Files/ProgramData, thư mục home và các thư mục con chuẩn, tool home
 /// (.cargo, .gradle, .claude…), app đã cài (Local\Programs, WindowsApps). Tất cả suy từ biến
 /// môi trường, không ghi cứng theo máy.
 pub(crate) fn is_protected(path: &Path) -> bool {
-    if is_root_like(path) || crate::big_files::is_managed_vhdx(path) {
+    if crate::big_files::is_managed_vhdx(path) {
+        return true;
+    }
+    // `is_root_like` chặn cả cây %SystemRoot%; chỉ các cache hệ thống trong danh mục được mở.
+    if is_root_like(path) && !is_cleanable_system_cache(path) {
         return true;
     }
     let target = lower(path);
@@ -185,6 +212,26 @@ fn children(path: &Path) -> Vec<PathBuf> {
     fs::read_dir(path).map(|it| it.flatten().map(|e| e.path()).collect()).unwrap_or_default()
 }
 
+/// Phòng thủ nhiều lớp: con trực tiếp của một gốc được phép vẫn có thể là đường dẫn bảo vệ (khi
+/// biến môi trường đặt tool home hay Program Files ở chỗ lạ). Trả danh sách còn lại và số bị loại.
+fn drop_protected(mut targets: Vec<PathBuf>) -> (Vec<PathBuf>, u64) {
+    let before = targets.len();
+    targets.retain(|t| !is_protected(t));
+    let refused = (before - targets.len()) as u64;
+    (targets, refused)
+}
+
+/// Số byte thật sự rời ổ khi đưa `t` vào Thùng rác. Junction/symlink chỉ là liên kết: Thùng rác
+/// nhận chính liên kết, không nhận đích, nên không được đếm dung lượng của đích.
+fn trash_size(t: &Path) -> u64 {
+    match fs::symlink_metadata(t) {
+        Ok(m) if m.file_type().is_symlink() => 0,
+        Ok(m) if m.is_dir() => crate::sizer::dir_stats(t, &std::sync::atomic::AtomicBool::new(false)).bytes,
+        Ok(m) => m.len(),
+        Err(_) => 0,
+    }
+}
+
 fn clean_path(root: &Path, keep_root: bool, to_trash: bool, res: &mut CleanResult) {
     if is_protected(root) {
         res.error = Some("protected".into());
@@ -193,14 +240,14 @@ fn clean_path(root: &Path, keep_root: bool, to_trash: bool, res: &mut CleanResul
     if !root.exists() {
         return;
     }
-    let targets: Vec<PathBuf> = if keep_root { children(root) } else { vec![root.to_path_buf()] };
+    let (targets, refused) = drop_protected(if keep_root { children(root) } else { vec![root.to_path_buf()] });
+    if refused > 0 {
+        res.skipped += refused;
+        res.error.get_or_insert_with(|| "protected".into());
+    }
     if to_trash {
         for t in &targets {
-            let size = if t.is_dir() {
-                crate::sizer::dir_stats(t, &std::sync::atomic::AtomicBool::new(false)).bytes
-            } else {
-                fs::metadata(t).map(|m| m.len()).unwrap_or(0)
-            };
+            let size = trash_size(t);
             match trash::delete(t) {
                 Ok(()) => {
                     res.freed += size;
@@ -314,6 +361,36 @@ mod tests {
     }
 
     #[test]
+    fn protected_children_are_dropped_from_targets() {
+        let home = dirs::home_dir().unwrap();
+        let free = std::env::temp_dir().join("slclean-free-child");
+        let (kept, refused) = drop_protected(vec![free.clone(), home.join(".ssh"), home.join(".ssh/id_ed25519"), home.join("AppData")]);
+        assert_eq!(kept, vec![free]);
+        assert_eq!(refused, 3);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn trash_size_does_not_count_a_junction_target() {
+        let root = make_tree("junction-size");
+        let link = std::env::temp_dir().join(format!("slclean-test-junction-{}", std::process::id()));
+        let _ = fs::remove_dir(&link);
+        let ok = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link)
+            .arg(&root)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if ok {
+            assert_eq!(trash_size(&link), 0);
+            assert!(trash_size(&root) >= 1008);
+            fs::remove_dir(&link).unwrap();
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn protected_paths_are_refused() {
         #[cfg(windows)]
         {
@@ -332,6 +409,13 @@ mod tests {
                 assert!(is_root_like(Path::new(&p)), "{p}");
             }
             assert!(!is_protected(Path::new(r"D:\Project\x\node_modules")));
+            // Cache hệ thống trong danh mục dọn được (khi admin); phần còn lại của %SystemRoot% thì không.
+            for ok in ["Temp", "Temp\\x.tmp", "SoftwareDistribution\\Download", "Logs\\CBS", "LiveKernelReports", "Minidump", "MEMORY.DMP"] {
+                assert!(!is_protected(Path::new(&format!("{sr}\\{ok}"))), "{ok}");
+            }
+            for no in ["", "Temp2", "SoftwareDistribution", "Logs", "Installer", "System32\\config", "WinSxS", "MEMORY.DMP.bak"] {
+                assert!(is_protected(Path::new(&format!("{sr}\\{no}"))), "{no}");
+            }
         }
         assert!(is_protected(Path::new("relative/path")));
         let home = dirs::home_dir().unwrap();

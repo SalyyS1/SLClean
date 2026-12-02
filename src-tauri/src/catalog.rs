@@ -115,7 +115,9 @@ pub fn lower(p: &Path) -> String {
     p.to_string_lossy().to_ascii_lowercase()
 }
 
-/// Tạo một mục; `paths` rỗng nghĩa là dùng chính `path`. Trả None nếu không thư mục nào tồn tại.
+/// Tạo một mục; `paths` rỗng nghĩa là dùng chính `path`. Trả None nếu không đường dẫn nào tồn tại.
+/// Mục xoá cả gốc (`keep_root = false`) có thể là một file lẻ (ví dụ `MEMORY.DMP`); mục giữ gốc
+/// thì phải là thư mục.
 #[allow(clippy::too_many_arguments)]
 pub fn make_entry(
     roots: &Roots,
@@ -130,7 +132,7 @@ pub fn make_entry(
 ) -> Option<CatalogEntry> {
     let paths: Vec<PathBuf> = if paths.is_empty() { vec![path.clone()] } else { paths }
         .into_iter()
-        .filter(|p| p.is_dir())
+        .filter(|p| p.is_dir() || (!keep_root && p.is_file()))
         .collect();
     if paths.is_empty() {
         return None;
