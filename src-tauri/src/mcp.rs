@@ -1,7 +1,7 @@
 //! Read-only JSON-RPC 2.0 Stdio MCP Server for SLClean (`SLClean --mcp`).
 //!
 //! Strictly adheres to SLClean's safety rule: **zero automatic deletion**.
-//! Exposes 5 read-only disk/project/hygiene/ledger inspection tools so AI coding
+//! Exposes read-only disk/project/hygiene/ledger inspection tools so AI coding
 //! agents (Claude Code, Cursor, Windsurf, Codex, Antigravity) can diagnose disk bloat,
 //! stale `.git` build artifacts, empty dirs / broken symlinks, and cleanup history.
 
@@ -14,6 +14,38 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
+/// Phiên bản MCP server này nói được; client xin bản nào trong đây thì trả đúng bản đó.
+const SUPPORTED_PROTOCOL_VERSIONS: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
+
+/// Đọc và kiểm `roots`: mảng chuỗi khác rỗng, mỗi phần tử là đường dẫn tuyệt đối tới thư mục
+/// có thật. Trả lỗi nêu rõ phần tử sai thay vì lặng lẽ quét ra báo cáo rỗng.
+fn roots_arg(args: Option<&serde_json::Map<String, Value>>) -> Result<Vec<PathBuf>, String> {
+    let arr = args
+        .and_then(|a| a.get("roots"))
+        .and_then(|v| v.as_array())
+        .filter(|a| !a.is_empty())
+        .ok_or_else(|| "'roots' must be a non-empty array of directories.".to_string())?;
+    let mut roots = Vec::with_capacity(arr.len());
+    let mut bad = Vec::new();
+    for v in arr {
+        match v.as_str().map(PathBuf::from) {
+            Some(p) if p.is_absolute() && p.is_dir() => roots.push(p),
+            Some(p) => bad.push(p.to_string_lossy().into_owned()),
+            None => bad.push(v.to_string()),
+        }
+    }
+    if bad.is_empty() {
+        Ok(roots)
+    } else {
+        Err(format!("'roots' entries must be absolute paths to existing directories; rejected: {}", bad.join(", ")))
+    }
+}
+
+/// Bản giao thức trả cho `initialize`: bản client xin nếu hỗ trợ, không thì bản mới nhất.
+fn negotiate_protocol(params: Option<&serde_json::Map<String, Value>>) -> &'static str {
+    let asked = params.and_then(|p| p.get("protocolVersion")).and_then(|v| v.as_str()).unwrap_or("");
+    SUPPORTED_PROTOCOL_VERSIONS.iter().copied().find(|v| *v == asked).unwrap_or(PROTOCOL_VERSION)
+}
 
 fn rpc_result(id: &Value, result: Value) -> String {
     json!({
@@ -550,7 +582,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "slclean_list_rules",
-            "description": "List SLClean's built-in cache catalog specs and OASIS SARIF v2.1.0 rules (SLC001-SLC018).",
+            "description": "List SLClean's built-in cache catalog specs and OASIS SARIF v2.1.0 rules (SLC001-SLC019).",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": { "readOnlyHint": true }
         }
@@ -580,7 +612,7 @@ pub fn handle_message(raw: &str) -> Option<String> {
         "initialize" => Some(rpc_result(
             id,
             json!({
-                "protocolVersion": PROTOCOL_VERSION,
+                "protocolVersion": negotiate_protocol(params),
                 "serverInfo": {
                     "name": "slclean",
                     "version": env!("CARGO_PKG_VERSION"),
@@ -610,14 +642,10 @@ fn handle_tool_call(id: &Value, params: Option<&serde_json::Map<String, Value>>)
             tool_outcome(id, json!({ "drive_count": list.len(), "drives": list }), false)
         }
         "slclean_scan_projects" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let stale_days = args
                 .and_then(|a| a.get("stale_days"))
                 .and_then(|v| v.as_u64())
@@ -629,14 +657,10 @@ fn handle_tool_call(id: &Value, params: Option<&serde_json::Map<String, Value>>)
             tool_outcome(id, serde_json::to_value(&report).unwrap_or_else(|_| json!({})), false)
         }
         "slclean_scan_hygiene" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let max_depth = args
                 .and_then(|a| a.get("max_depth"))
                 .and_then(|v| v.as_u64())
@@ -646,14 +670,10 @@ fn handle_tool_call(id: &Value, params: Option<&serde_json::Map<String, Value>>)
             tool_outcome(id, serde_json::to_value(&report).unwrap_or_else(|_| json!({})), false)
         }
         "slclean_scan_dupes" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let min_mb = args
                 .and_then(|a| a.get("min_mb"))
                 .and_then(|v| v.as_f64())
@@ -669,14 +689,10 @@ fn handle_tool_call(id: &Value, params: Option<&serde_json::Map<String, Value>>)
             tool_outcome(id, serde_json::to_value(&report).unwrap_or_else(|_| json!({})), false)
         }
         "slclean_scan_big_files" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let min_mb = args
                 .and_then(|a| a.get("min_mb"))
                 .and_then(|v| v.as_f64())
@@ -720,14 +736,10 @@ fn handle_tool_call(id: &Value, params: Option<&serde_json::Map<String, Value>>)
             )
         }
         "slclean_scan_envs" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let stale_days = args
                 .and_then(|a| a.get("stale_days"))
                 .and_then(|v| v.as_u64())
@@ -774,14 +786,10 @@ fn handle_tool_call(id: &Value, params: Option<&serde_json::Map<String, Value>>)
             }
         }
         "slclean_extension_breakdown" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let min_mb = args
                 .and_then(|a| a.get("min_mb"))
                 .and_then(|v| v.as_f64())
@@ -951,14 +959,10 @@ fn handle_tool_call(id: &Value, params: Option<&serde_json::Map<String, Value>>)
             )
         }
         "slclean_export_extensions_html" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let min_mb = args.and_then(|a| a.get("min_mb")).and_then(|v| v.as_f64()).unwrap_or(50.0).max(0.001);
             let limit = args.and_then(|a| a.get("limit")).and_then(|v| v.as_u64()).unwrap_or(15).clamp(1, 50) as usize;
             let min_bytes = (min_mb * 1024.0 * 1024.0).round() as u64;
@@ -1022,14 +1026,10 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             )
         }
         "slclean_export_projects_badge" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let stale_days = args.and_then(|a| a.get("stale_days")).and_then(|v| v.as_u64()).unwrap_or(projects::DEFAULT_STALE_PROJECT_DAYS);
             let cancel = Arc::new(AtomicBool::new(false));
             let plan = project_roots::ScanPlan { roots, excluded: Vec::new() };
@@ -1053,14 +1053,10 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             )
         }
         "slclean_export_dupes_badge" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let min_dupe_bytes = args.and_then(|a| a.get("min_dupe_bytes")).and_then(|v| v.as_u64()).unwrap_or(1024 * 1024);
             let scan = blob_dupes::scan_blobs(&roots, min_dupe_bytes, false, &AtomicBool::new(false));
             let wasted_mb = scan.total_wasted_bytes as f64 / (1024.0 * 1024.0);
@@ -1081,14 +1077,10 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             )
         }
         "slclean_export_envs_badge" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let stale_days = args.and_then(|a| a.get("stale_days")).and_then(|v| v.as_u64()).unwrap_or(30);
             let scan = env_reclaimer::scan_environments(&roots, stale_days, &AtomicBool::new(false));
             let gb = scan.total_reclaimable_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
@@ -1109,14 +1101,10 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             )
         }
         "slclean_export_hygiene_badge" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let rep = dead_links::scan(&roots, 5);
             let total = rep.empty_dir_count + rep.broken_link_count;
             let color = if rep.broken_link_count > 0 { "red" } else if total > 0 { "yellow" } else { "brightgreen" };
@@ -1136,14 +1124,10 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             )
         }
         "slclean_export_dupes_html" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let min_dupe_bytes = args.and_then(|a| a.get("min_dupe_bytes")).and_then(|v| v.as_u64()).unwrap_or(1024 * 1024);
             let scan = blob_dupes::scan_blobs(&roots, min_dupe_bytes, false, &AtomicBool::new(false));
             let html = blob_dupes::render_dupes_html(&scan);
@@ -1159,14 +1143,10 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             )
         }
         "slclean_export_envs_html" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let stale_days = args.and_then(|a| a.get("stale_days")).and_then(|v| v.as_u64()).unwrap_or(30);
             let scan = env_reclaimer::scan_environments(&roots, stale_days, &AtomicBool::new(false));
             let html = env_reclaimer::render_envs_html(&scan);
@@ -1184,14 +1164,10 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             )
         }
         "slclean_export_hygiene_html" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let rep = dead_links::scan(&roots, 5);
             let html = dead_links::render_hygiene_html(&rep);
             tool_outcome(
@@ -1206,14 +1182,10 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             )
         }
         "slclean_export_extensions_badge" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let min_mb = args.and_then(|a| a.get("min_mb")).and_then(|v| v.as_f64()).unwrap_or(50.0).max(0.001);
             let min_bytes = (min_mb * 1024.0 * 1024.0).round() as u64;
             let scan = big_files::scan(&roots, &[], min_bytes, &AtomicBool::new(false), |_| {}, |_| {});
@@ -1239,14 +1211,10 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             )
         }
         "slclean_export_projects_html" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let stale_days = args
                 .and_then(|a| a.get("stale_days"))
                 .and_then(|v| v.as_u64())
@@ -1271,14 +1239,10 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             )
         }
         "slclean_export_big_files_html" => {
-            let roots: Vec<PathBuf> = args
-                .and_then(|a| a.get("roots"))
-                .and_then(|v| v.as_array())
-                .map(|arr| arr.iter().filter_map(|v| v.as_str().map(PathBuf::from)).collect())
-                .unwrap_or_default();
-            if roots.is_empty() {
-                return tool_outcome(id, json!({ "error": "'roots' must be a non-empty array of directories." }), true);
-            }
+            let roots = match roots_arg(args) {
+                Ok(r) => r,
+                Err(e) => return tool_outcome(id, json!({ "error": e }), true),
+            };
             let min_mb = args.and_then(|a| a.get("min_mb")).and_then(|v| v.as_f64()).unwrap_or(50.0).max(0.001);
             let limit = args.and_then(|a| a.get("limit")).and_then(|v| v.as_u64()).unwrap_or(50).clamp(1, 200) as usize;
             let min_bytes = (min_mb * 1024.0 * 1024.0).round() as u64;
@@ -1702,7 +1666,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mcp_server_lists_five_read_only_tools_and_scans_hygiene() {
+    fn roots_must_be_existing_absolute_directories() {
+        let missing = std::env::temp_dir().join("slclean-mcp-missing-root-5521");
+        for args in [
+            json!({}),
+            json!({ "roots": [] }),
+            json!({ "roots": ["relative\\dir"] }),
+            json!({ "roots": [missing.to_string_lossy()] }),
+            json!({ "roots": [42] }),
+        ] {
+            let call = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": "slclean_scan_hygiene", "arguments": args } });
+            let resp: Value = serde_json::from_str(&handle_message(&call.to_string()).unwrap()).unwrap();
+            assert_eq!(resp["result"]["isError"], true, "{args}");
+        }
+        let tmp = std::env::temp_dir();
+        let ok = roots_arg(json!({ "roots": [tmp.to_string_lossy()] }).as_object()).unwrap();
+        assert_eq!(ok, vec![tmp]);
+    }
+
+    #[test]
+    fn initialize_echoes_a_supported_protocol_version() {
+        let ask = |v: &str| -> Value {
+            let m = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": v } });
+            serde_json::from_str(&handle_message(&m.to_string()).unwrap()).unwrap()
+        };
+        assert_eq!(ask("2024-11-05")["result"]["protocolVersion"], "2024-11-05");
+        assert_eq!(ask("2099-01-01")["result"]["protocolVersion"], PROTOCOL_VERSION);
+    }
+
+    #[test]
+    fn mcp_server_lists_all_read_only_tools_and_scans_hygiene() {
         let init: Value = serde_json::from_str(
             &handle_message(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#).unwrap(),
         )

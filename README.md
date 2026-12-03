@@ -6,7 +6,7 @@
 
 See what actually occupies your Windows drives and reclaim gigabytes without guessing: AI and developer tool caches, project build artifacts, applications you haven't opened in months, orphaned folders left behind by uninstallers, your heaviest single files, byte-identical duplicates, Windows startup entries, and a scan diff journal that shows exactly what grew since your last check.
 
-SLClean ships with a bilingual English/Vietnamese interface (switchable live without restarting), zero ads, zero telemetry, zero outbound network requests, and one strict rule: **nothing is ever deleted automatically**. You inspect the measured sizes, tick what you want removed, and confirm.
+SLClean ships with a bilingual English/Vietnamese interface (switchable live without restarting), zero ads, zero telemetry, no data about your machine ever leaving it (the only network traffic is the GitHub Releases update check and the update download you click), and one strict rule: **nothing is ever deleted automatically**. You inspect the measured sizes, tick what you want removed, and confirm.
 
 ### Download for Windows (x64)
 
@@ -99,7 +99,7 @@ Runtimes, redistributables, SDKs, drivers, services, and codecs are automaticall
 
 Scans top-level folders inside `AppData\Local`, `Roaming`, `LocalLow`, `ProgramData`, `Program Files (x86)`, `Local\Programs`, and `Local\Packages` that **no installed application claims**: no registered install location points there, normalized folder names match no installed app, publisher, Store package, or executable launched in the last six months, and no running process originates inside them. Built-in Windows folders, developer toolchains, and paths already covered by the **Clean** tab are excluded.
 
-Each row highlights its parent area, flags **`has exe`** when executables are present (for example, a portable app you still use), and shows any historical Windows launch timestamp so you can inspect unfamiliar folders in Explorer before ticking them.
+Each row highlights its parent area, flags **`has exe`** when executables are present anywhere in the first three folder levels (for example, a portable app you still use that keeps its `.exe` under `bin\`), and shows any historical Windows launch timestamp so you can inspect unfamiliar folders in Explorer before ticking them. A folder is only labelled **safe to delete** when no `.exe` was found, Windows never recorded a launch from it, nothing inside those first three levels was written in the last 30 days, and the folder could be inspected completely; everything else is labelled **review**.
 
 ---
 
@@ -152,7 +152,8 @@ After every completed scan, SLClean saves a compact snapshot recording per-drive
 - **Recycle Bin by default:** Toggle **Move to Recycle Bin instead of deleting** in the left rail (and set it as your launch default in Settings). Recycle Bin queries and emptying use single native Win32 shell calls (`SHQueryRecycleBin` / `SHEmptyRecycleBin`).
 - **Hardcoded backend path guard:** Even if a path were passed to the backend directly, `cleaner.rs` unconditionally refuses drive roots, `%SystemRoot%`, `Program Files` roots and Windows/Microsoft/runtime subdirectories inside them, `ProgramData` root, user home roots and core profile directories, `.ssh`, developer tool homes (`.cargo`, `.gradle`, `.claude`), and `WindowsApps`.
 - **Graceful lock handling:** Files currently held open by running apps are skipped cleanly and reported in the completion summary without aborting the rest of the cleanup.
-- **100% local & offline:** Settings (`settings.json`) and scan history (`history.json`) live locally under `%APPDATA%\vn.salyyy.slclean\`. No analytics, crash uploads, or network calls exist.
+- **Local-first:** Settings (`settings.json`) and scan history (`history.json`) live locally under `%APPDATA%\vn.salyyy.slclean\`. No analytics or crash uploads exist. The only network calls are an update check against the public GitHub Releases API a few seconds after launch (turn it off in **Settings**; the manual **Check for updates** command still works) and, when you click **Update**, the installer download.
+- **Verified self-update:** The in-app updater only downloads `.exe` assets from `github.com/SalyyS1/SLClean/releases/download/<tag>/`, then fetches that release's `SHA256SUMS.txt` and refuses to launch the installer unless its SHA-256 matches.
 
 ### Administrator Mode
 

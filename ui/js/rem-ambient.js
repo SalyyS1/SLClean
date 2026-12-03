@@ -436,7 +436,14 @@
         localStorage.setItem("slclean-dismissed-update", latestUpdate.latest_version);
       }
     });
-    setTimeout(() => checkForUpdates(false), 2500);
+    // Lần hỏi GitHub tự động lúc mở app tắt được trong Cài đặt; nút kiểm tra tay luôn chạy.
+    setTimeout(async () => {
+      try {
+        const s = await window.__TAURI__?.core?.invoke("get_settings");
+        if (s && s.skip_update_check_on_launch) return;
+      } catch (_) { /* không đọc được cài đặt thì giữ hành vi mặc định là kiểm tra */ }
+      checkForUpdates(false);
+    }, 2500);
   }
 
   if (document.readyState === "loading") {

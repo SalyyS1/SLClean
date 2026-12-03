@@ -158,7 +158,7 @@
         <button class="btn btn--line" id="btn-scan" data-i18n="board.rescan">Quét lại</button>
         <button class="btn btn--ghost" id="btn-export-html" data-i18n="export.html" title="Export self-contained HTML audit report">Xuất HTML</button>
         <button class="btn btn--ghost" id="btn-export-csv" data-i18n="export.csv" title="Export CSV report">Xuất CSV</button>
-        <button class="btn btn--ghost" id="btn-export-json" title="Export structured JSON audit snapshot">JSON</button>
+        <button class="btn btn--ghost" id="btn-export-json" data-i18n-title="exp.jsonTitle" title="Export structured JSON audit snapshot">JSON</button>
         <button class="btn btn--ghost" id="btn-cancel" hidden data-i18n="board.stop">Dừng</button>
       </div>
     </header>
@@ -236,7 +236,7 @@
           <span class="proj-icon" aria-hidden="true">◆</span>
           <h3 class="group__name" data-i18n="proj.heading">Artifact gom theo dự án (.git)</h3>
           <span class="group__hint" data-i18n="proj.hint">nhận diện dự án lâu không chạm để dọn build artifact</span>
-          <button type="button" class="btn btn--ghost btn--sm" id="btn-projects-export-html" title="Export .git Projects Build Artifact HTML Report">Export Projects HTML</button>
+          <button type="button" class="btn btn--ghost btn--sm" id="btn-projects-export-html" data-i18n="exp.projects" data-i18n-title="exp.projectsTitle">Export Projects HTML</button>
           <span class="group__size mono" id="projects-total">—</span>
         </header>
         <div class="proj-grid" id="rows-projects"></div>
@@ -348,7 +348,7 @@
         <div class="scanbar" id="apps-scanbar" hidden><span class="scanbar__fill" id="apps-scanbar-fill"></span></div>
       </div>
       <div class="board__tools">
-        <button class="btn btn--ghost" id="btn-apps-export-html" title="Export Installed &amp; Unused Apps HTML Audit Report">Export Apps HTML</button>
+        <button class="btn btn--ghost" id="btn-apps-export-html" data-i18n="exp.apps" data-i18n-title="exp.appsTitle">Export Apps HTML</button>
         <button class="btn btn--amber" id="btn-remove-dead" hidden></button>
         <button class="btn btn--line" id="btn-apps-scan" data-i18n="board.rescan">Quét lại</button>
       </div>
@@ -394,7 +394,7 @@
       </div>
       <div class="board__tools">
         <button class="btn btn--amber" id="btn-ai-junk-scan" data-i18n="left.scanAiJunk">Quét rác AI / Test &amp; Bộ cài</button>
-        <button class="btn btn--ghost" id="btn-hygiene-export-html" title="Export Leftovers, AI Junk & Hygiene HTML Audit Report">Export HTML</button>
+        <button class="btn btn--ghost" id="btn-hygiene-export-html" data-i18n="exp.html" data-i18n-title="exp.leftTitle">Export HTML</button>
         <button class="btn btn--ghost" id="btn-hygiene-scan" data-i18n="left.scanHygiene">Quét thư mục rỗng &amp; symlink hỏng</button>
         <button class="btn btn--line" id="btn-left-scan" data-i18n="board.rescan">Quét lại</button>
       </div>
@@ -465,7 +465,7 @@
         <div class="scanbar" id="big-scanbar" hidden><span class="scanbar__fill" id="big-scanbar-fill"></span></div>
       </div>
       <div class="board__tools">
-        <button class="btn btn--ghost" id="btn-big-export-ext-html" title="Export File Extension Breakdown HTML Report">Export Extensions HTML</button>
+        <button class="btn btn--ghost" id="btn-big-export-ext-html" data-i18n="exp.ext" data-i18n-title="exp.extTitle">Export Extensions HTML</button>
         <button class="btn btn--ghost" id="btn-big-cancel" data-i18n="board.stop" hidden>Dừng</button>
         <button class="btn btn--line" id="btn-big-scan" data-i18n="board.rescan">Quét lại</button>
       </div>
@@ -514,7 +514,7 @@
         <div class="scanbar" id="dup-scanbar" hidden><span class="scanbar__fill" id="dup-scanbar-fill"></span></div>
       </div>
       <div class="board__tools">
-        <button class="btn btn--ghost" id="btn-dup-export-html" title="Export Duplicate Files HTML Audit Report">Export Dupes HTML</button>
+        <button class="btn btn--ghost" id="btn-dup-export-html" data-i18n="exp.dupes" data-i18n-title="exp.dupesTitle">Export Dupes HTML</button>
         <button class="btn btn--ghost" id="btn-dup-cancel" data-i18n="board.stop" hidden>Dừng</button>
         <button class="btn btn--line" id="btn-dup-scan" data-i18n="board.rescan">Quét lại</button>
       </div>
@@ -534,9 +534,9 @@
         </select>
       </label>
       <div class="seg" role="group" aria-label="Duplicate quick pick">
-        <button type="button" class="seg__btn" data-dup-pick="keep-newest" title="Keep newest copy in each group, tick older copies">Keep newest</button>
-        <button type="button" class="seg__btn" data-dup-pick="keep-oldest" title="Keep oldest copy in each group, tick newer copies">Keep oldest</button>
-        <button type="button" class="seg__btn" data-dup-pick="clear">Clear</button>
+        <button type="button" class="seg__btn" data-dup-pick="keep-newest" data-i18n="dup.keepNewest" data-i18n-title="dup.keepNewestTitle">Keep newest</button>
+        <button type="button" class="seg__btn" data-dup-pick="keep-oldest" data-i18n="dup.keepOldest" data-i18n-title="dup.keepOldestTitle">Keep oldest</button>
+        <button type="button" class="seg__btn" data-dup-pick="clear" data-i18n="dup.clearPick">Clear</button>
       </div>
       <p class="viewbar__hint" id="dup-hint"></p>
     </div>
@@ -558,8 +558,8 @@
         <div class="scanbar" id="start-scanbar" hidden><span class="scanbar__fill" id="start-scanbar-fill"></span></div>
       </div>
       <div class="board__tools">
-        <button class="btn btn--ghost" id="btn-start-export-html" title="Export Startup Boot-Impact HTML Audit Report">Export HTML</button>
-        <button class="btn btn--ghost" id="btn-start-export-json" title="Export Startup Boot-Impact JSON Audit Report">JSON</button>
+        <button class="btn btn--ghost" id="btn-start-export-html" data-i18n="exp.html" data-i18n-title="exp.startTitle">Export HTML</button>
+        <button class="btn btn--ghost" id="btn-start-export-json" data-i18n-title="exp.startJsonTitle" title="Export Startup Boot-Impact JSON Audit Report">JSON</button>
         <button class="btn btn--line" id="btn-start-scan" data-i18n="board.rescan">Quét lại</button>
       </div>
     </header>
@@ -572,7 +572,7 @@
       <div class="quick" role="group">
         <button class="quick__btn" data-start-filter="all" data-i18n="filter.all">Tất cả</button>
         <button class="quick__btn" data-start-filter="on" data-i18n="start.filterOn">Đang bật</button>
-        <button class="quick__btn" data-start-filter="heavy" title="High boot-impact launchers (Electron, game launchers, sync clients)">Heavy boot</button>
+        <button class="quick__btn" data-start-filter="heavy" data-i18n="start.heavy" data-i18n-title="start.heavyTitle">Heavy boot</button>
         <button class="quick__btn" data-start-filter="stale" data-i18n="start.filterStale">Lâu không dùng</button>
         <button class="quick__btn" data-start-filter="broken" data-i18n="start.filterBroken">Hỏng</button>
       </div>
@@ -599,7 +599,7 @@
           <span data-i18n="hist.compareFrom">So với</span>
           <select id="hist-from"></select>
         </label>
-        <button type="button" class="btn btn--ghost" id="btn-hist-drift-html" title="Export Storage Drift Snapshot Diff (HTML)">Export Drift HTML</button>
+        <button type="button" class="btn btn--ghost" id="btn-hist-drift-html" data-i18n="exp.drift" data-i18n-title="exp.driftTitle">Export Drift HTML</button>
       </div>
     </header>
 
@@ -619,8 +619,8 @@
           <h3 class="ledger-card__title" data-i18n="ledger.title">Sổ nhật ký dọn dẹp (Clean Run Ledger)</h3>
           <div style="display:flex;align-items:center;gap:10px">
             <span class="ledger-card__sub" id="ledger-summary-line">—</span>
-            <button type="button" class="btn btn--ghost" id="btn-digest-html" title="Export Executive Storage Health Digest (HTML)">Export Digest HTML</button>
-            <button type="button" class="btn btn--ghost" id="btn-ledger-csv" title="Export Clean Run Ledger to CSV">Export CSV</button>
+            <button type="button" class="btn btn--ghost" id="btn-digest-html" data-i18n="exp.digest" data-i18n-title="exp.digestTitle">Export Digest HTML</button>
+            <button type="button" class="btn btn--ghost" id="btn-ledger-csv" data-i18n="exp.csv" data-i18n-title="exp.ledgerCsvTitle">Export CSV</button>
           </div>
         </header>
         <div class="ledger-stats" id="ledger-stats"></div>
@@ -742,7 +742,12 @@
       <label class="mode" style="margin-top:8px">
         <input type="checkbox" id="set-simple">
         <span class="mode__box" aria-hidden="true"></span>
-        <span class="mode__text">Simple mode / Chế độ đơn giản (ẩn nhãn kỹ thuật, chỉ tập trung phần an toàn)</span>
+        <span class="mode__text" data-i18n="settings.simpleMode">Chế độ đơn giản (ẩn nhãn kỹ thuật, chỉ tập trung phần an toàn)</span>
+      </label>
+      <label class="mode" style="margin-top:8px">
+        <input type="checkbox" id="set-update-check">
+        <span class="mode__box" aria-hidden="true"></span>
+        <span class="mode__text" data-i18n="settings.updateCheck">Hỏi GitHub Releases xem có bản mới mỗi lần mở app</span>
       </label>
       <label class="hist__pick" for="set-budget-gb" style="margin-top:12px">
         <span data-i18n="settings.budgetGb">Cảnh báo khi ổ đĩa còn trống dưới (GB, để trống = tắt)</span>

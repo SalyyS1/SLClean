@@ -42,6 +42,7 @@ mod shortcuts;
 #[cfg(windows)]
 mod single_instance;
 mod sizer;
+mod tree_probe;
 #[cfg(windows)]
 mod startup;
 pub mod startup_audit;
@@ -66,7 +67,7 @@ pub struct CatalogItem {
 mod gui {
     use super::*;
     use serde::Deserialize;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
@@ -92,9 +93,15 @@ pub struct RootsInfo {
     pub excluded: Vec<PathBuf>,
 }
 
+/// Chạy một việc đụng ổ đĩa/registry trên thread nền. Lệnh Tauri đồng bộ chạy trên main thread,
+/// nên chỉ một lần đọc file chậm (ổ mạng, AV quét) cũng làm cửa sổ đứng hình.
+async fn off_main<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
-fn list_drives() -> Vec<drives::Drive> {
-    drives::list_drives()
+async fn list_drives() -> Result<Vec<drives::Drive>, String> {
+    off_main(drives::list_drives).await
 }
 
 #[tauri::command]
@@ -159,10 +166,13 @@ async fn scan_artifacts(app: AppHandle, state: State<'_, ScanState>) -> Result<V
 }
 
 #[tauri::command]
-fn project_roots(app: AppHandle) -> RootsInfo {
-    let s = settings::load(&app);
-    let discovered = catalog::Roots::detect().map(|r| project_roots::discovered_roots(&r)).unwrap_or_default();
-    RootsInfo { discovered, extra: s.extra_roots, excluded: s.excluded_roots }
+async fn project_roots(app: AppHandle) -> Result<RootsInfo, String> {
+    off_main(move || {
+        let s = settings::load(&app);
+        let discovered = catalog::Roots::detect().map(|r| project_roots::discovered_roots(&r)).unwrap_or_default();
+        RootsInfo { discovered, extra: s.extra_roots, excluded: s.excluded_roots }
+    })
+    .await
 }
 
 /// Dọn các mục đã chọn. Mỗi mục xong phát event `clean-progress`.
@@ -185,13 +195,13 @@ async fn clean(app: AppHandle, items: Vec<cleaner::CleanItem>, to_trash: bool) -
 }
 
 #[tauri::command]
-fn list_clean_ledger() -> ledger::CleanLedger {
-    ledger::load_default()
+async fn list_clean_ledger() -> Result<ledger::CleanLedger, String> {
+    off_main(ledger::load_default).await
 }
 
 #[tauri::command]
-fn clean_ledger_summary() -> ledger::LedgerSummary {
-    ledger::load_default().summary()
+async fn clean_ledger_summary() -> Result<ledger::LedgerSummary, String> {
+    off_main(|| ledger::load_default().summary()).await
 }
 
 #[tauri::command]
@@ -240,8 +250,13 @@ async fn scan_ai_junk(roots: Vec<PathBuf>, stale_days: Option<u64>) -> Result<ai
     .map_err(|e| e.to_string())
 }
 
+/// Đo lại toàn bộ danh mục (vài chục giây) rồi ghi báo cáo HTML/CSV ra `path`.
 #[tauri::command]
-fn export_audit_report(format: String, path: PathBuf) -> Result<String, String> {
+async fn export_audit_report(format: String, path: PathBuf) -> Result<String, String> {
+    off_main(move || write_audit_report(&format, &path)).await?
+}
+
+fn write_audit_report(format: &str, path: &Path) -> Result<String, String> {
     let cancel = AtomicBool::new(false);
     let entries = catalog::existing_entries();
     let items: Vec<CatalogItem> = parallel::map(entries, parallel::default_workers(), |entry| {
@@ -269,20 +284,18 @@ fn export_audit_report(format: String, path: PathBuf) -> Result<String, String> 
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
     }
-    std::fs::write(&path, content).map_err(|e| e.to_string())?;
+    std::fs::write(path, content).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().to_string())
 }
 
 #[tauri::command]
-fn render_digest_html_text() -> String {
-    let report = disk_health::run_default();
-    disk_health::render_digest_html(&report)
+async fn render_digest_html_text() -> Result<String, String> {
+    off_main(|| disk_health::render_digest_html(&disk_health::run_default())).await
 }
 
 #[tauri::command]
-fn render_startup_audit_html_text(entries: Vec<startup_audit::StartupAuditInput>) -> String {
-    let report = startup_audit::audit_entries(&entries, false);
-    startup_audit::render_startup_html(&report)
+async fn render_startup_audit_html_text(entries: Vec<startup_audit::StartupAuditInput>) -> Result<String, String> {
+    off_main(move || startup_audit::render_startup_html(&startup_audit::audit_entries(&entries, false))).await
 }
 
 #[tauri::command]
@@ -322,24 +335,25 @@ async fn empty_recycle_bin() -> Result<recycle_bin::RecycleBin, String> {
 }
 
 #[tauri::command]
-fn get_settings(app: AppHandle) -> settings::Settings {
-    settings::load(&app)
+async fn get_settings(app: AppHandle) -> Result<settings::Settings, String> {
+    off_main(move || settings::load(&app)).await
+}
+
+/// Soát cài đặt hiện tại; kiểm từng thư mục gốc tự thêm có tồn tại không nên chạy nền.
+#[tauri::command]
+async fn audit_current_settings(app: AppHandle) -> Result<settings::SettingsAudit, String> {
+    off_main(move || settings::audit_settings(&settings::load(&app))).await
 }
 
 #[tauri::command]
-fn audit_current_settings(app: AppHandle) -> settings::SettingsAudit {
-    settings::audit_settings(&settings::load(&app))
-}
-
-#[tauri::command]
-fn save_settings(app: AppHandle, settings: settings::Settings) -> Result<(), String> {
-    settings::save(&app, &settings)
+async fn save_settings(app: AppHandle, settings: settings::Settings) -> Result<(), String> {
+    off_main(move || settings::save(&app, &settings)).await?
 }
 
 /// Ngôn ngữ giao diện hiệu lực ("vi" | "en") từ cài đặt hoặc locale hệ thống.
 #[tauri::command]
-fn ui_language(app: AppHandle) -> String {
-    settings::effective_language(&settings::load(&app))
+async fn ui_language(app: AppHandle) -> Result<String, String> {
+    off_main(move || settings::effective_language(&settings::load(&app))).await
 }
 
 /// Số liệu đo thư mục của một app / thư mục thừa, phát định kỳ và khi xong.
