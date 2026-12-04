@@ -282,7 +282,7 @@ mod tests {
     fn owners() -> Owners {
         let d = DesktopApp {
             hive: Hive::Hkcu, wow64: false, key: "k".into(), name: "Blockbench 4.12".into(), publisher: "JannisX11".into(), version: "".into(),
-            install_dir: Some(PathBuf::from(r"C:\Users\x\AppData\Local\Programs\Blockbench")), installed: 0, est_bytes: 0, uninstall: None, msi: false, dead: false,
+            install_dir: Some(PathBuf::from(r"C:\Users\x\AppData\Local\Programs\Blockbench")), installed: 0, est_bytes: 0, uninstall: None, quiet_uninstall: None, msi: false, dead: false,
         };
         let dead = DesktopApp { name: "Nexo Maker".into(), dead: true, install_dir: Some(PathBuf::from(r"C:\Users\x\AppData\Local\Programs\NexoMaker")), ..d.clone() };
         let s = StoreApp { full_name: "Microsoft.Paint_1_x64__8wekyb3d8bbwe".into(), family: "Microsoft.Paint_8wekyb3d8bbwe".into(), display: "Paint".into(), publisher: "Microsoft Corporation".into(), version: "1".into(), root: PathBuf::from(r"C:\Program Files\WindowsApps\Microsoft.Paint_1_x64__8wekyb3d8bbwe") };
