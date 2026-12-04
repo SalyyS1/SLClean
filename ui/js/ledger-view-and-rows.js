@@ -232,7 +232,7 @@ function renderAll() {
   for (const it of sorted) {
     // Bản trùng nằm chung trong `items` để dùng chung đường dọn, nhưng được vẽ theo nhóm ở tab
     // riêng của nó, không phải thành hàng rời trong sổ cái.
-    if (it.group === "dupe") continue;
+    if (it.group === "dupe" || it.group === "aisession") continue;
     if (!passesFilter(it)) continue;
     if (view !== "projects" || it.group === "leftover" || it.group === "bigfile") {
       containerFor(it).appendChild(rowFor(it));
@@ -286,7 +286,7 @@ function refreshTotals() {
     if (it.checked) { checkedBytes += it.bytes; checkedCount++; }
     // Hai tab này không cộng vào "tìm thấy có thể dọn": file lớn là đồ của người dùng, không
     // phải rác, và cộng cả vào sẽ đếm trùng với mục cache chứa nó.
-    if (it.group === "leftover" || it.group === "bigfile" || it.group === "dupe") continue;
+    if (it.group === "leftover" || it.group === "bigfile" || it.group === "dupe" || it.group === "aisession") continue;
     foundBytes += it.bytes;
     if (it.safety === "safe") safeBytes += it.bytes;
     else if (it.safety === "rebuild") rebuildBytes += it.bytes;

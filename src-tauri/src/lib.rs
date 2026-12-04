@@ -4,6 +4,7 @@
 //! được phát qua event để UI cập nhật dần thay vì chờ toàn bộ.
 
 pub mod ai_junk;
+pub mod ai_sessions;
 #[cfg(windows)]
 mod apps;
 mod artifacts;
@@ -238,6 +239,49 @@ async fn scan_hygiene(roots: Vec<PathBuf>) -> Result<dead_links::HygieneReport, 
 async fn scan_ai_junk(roots: Vec<PathBuf>, stale_days: Option<u64>) -> Result<ai_junk::AiJunkReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
         ai_junk::scan_default(&roots, stale_days.unwrap_or(ai_junk::DEFAULT_STALE_DAYS))
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn scan_ai_sessions(
+    roots: Vec<PathBuf>,
+    stale_days: Option<u64>,
+) -> Result<ai_sessions::AiSessionReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ai_sessions::scan_default(&roots, stale_days.unwrap_or(ai_sessions::DEFAULT_STALE_DAYS))
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_ai_session_note(
+    session_id: String,
+    note: String,
+    tags: Vec<String>,
+    pinned_keep: bool,
+) -> Result<ai_sessions::AiSessionNote, String> {
+    ai_sessions::save_note_default(&session_id, note, tags, pinned_keep)
+}
+
+#[tauri::command]
+fn delete_ai_session_note(session_id: String) -> Result<(), String> {
+    ai_sessions::delete_note_default(&session_id)
+}
+
+#[tauri::command]
+async fn export_ai_sessions_html(
+    roots: Vec<PathBuf>,
+    stale_days: Option<u64>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let rep = ai_sessions::scan_default(
+            &roots,
+            stale_days.unwrap_or(ai_sessions::DEFAULT_STALE_DAYS),
+        );
+        ai_sessions::render_html(&rep)
     })
     .await
     .map_err(|e| e.to_string())
@@ -736,6 +780,10 @@ pub fn run() {
             scan_projects,
             scan_hygiene,
             scan_ai_junk,
+            scan_ai_sessions,
+            save_ai_session_note,
+            delete_ai_session_note,
+            export_ai_sessions_html,
             export_audit_report,
             render_digest_html_text,
             render_startup_audit_html_text,

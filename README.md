@@ -279,6 +279,9 @@ SLClean ships a headless command-line interface and a composite GitHub Action (`
 # Audit AI coding agent residue, ephemeral test caches, and stale installers
 .\SLClean-portable.exe --scan-ai-junk --stale-days 14 --sarif ai-junk.sarif --report-html ai-junk.html
 
+# Research local AI coding sessions across Claude Code, Codex, Antigravity, Gemini CLI, Cline, Roo Code, Copilot Chat, Cursor, Continue, Windsurf, and Aider
+.\SLClean-portable.exe --scan-ai-sessions --stale-days 14 --sarif ai-sessions.sarif --report-html ai-sessions.html --out ai-sessions.json
+
 # Enforce a minimum Disk Health Doctor grade (A-D) and export HTML + SARIF + shields.io badge JSON
 .\SLClean-portable.exe --doctor --fail-below-grade B --sarif health.sarif --report-html digest.html --badge-json badge.json
 
@@ -297,7 +300,7 @@ SLClean ships a headless command-line interface and a composite GitHub Action (`
 
 ### Composite GitHub Action (`uses: SalyyS1/SLClean@v0`)
 
-Use the floating major tag `@v0` to track compatible updates, or pin an exact release tag such as `@v0.70.1`:
+Use the floating major tag `@v0` to track compatible updates, or pin an exact release tag such as `@v0.71.0`:
 
 ```yaml
 - name: Audit runner environments and enforce 15 GiB bloat ceiling
@@ -322,7 +325,7 @@ Use the floating major tag `@v0` to track compatible updates, or pin an exact re
 
 | Input | Default | Description |
 |---|---|---|
-| `mode` | `scan-envs` | Audit mode: `scan-envs`, `scan-dupes`, `scan-projects`, `scan-hygiene`, `scan-ai-junk`, `doctor`, `memory-status`, or `scan-json` |
+| `mode` | `scan-envs` | Audit mode: `scan-envs`, `scan-dupes`, `scan-projects`, `scan-hygiene`, `scan-ai-junk`, `scan-ai-sessions`, `doctor`, `memory-status`, or `scan-json` |
 | `stale-days` | `30` | Inactivity threshold in days for `scan-envs`, `scan-projects`, and `scan-ai-junk` |
 | `max-reclaimable-gb` | `""` | Optional GiB ceiling; exits with code `3` and emits `SLC005` if exceeded |
 | `fail-below-grade` | `""` | Optional minimum Disk Health grade (`A`, `B`, `C`, or `D`) for `doctor` mode |
@@ -344,7 +347,7 @@ Use the floating major tag `@v0` to track compatible updates, or pin an exact re
 
 ### SARIF Rule Mappings (OASIS SARIF v2.1.0)
 
-When `--sarif <FILE>` is provided, SLClean emits standards-compliant OASIS SARIF v2.1.0 across 19 rules (`SLC001`-`SLC019`) for GitHub Code Scanning:
+When `--sarif <FILE>` is provided, SLClean emits standards-compliant OASIS SARIF v2.1.0 across 20 rules (`SLC001`-`SLC020`) for GitHub Code Scanning:
 
 | Rule ID | Name | Category | Default Level |
 |---|---|---|---|
@@ -367,6 +370,7 @@ When `--sarif <FILE>` is provided, SLClean emits standards-compliant OASIS SARIF
 | `SLC017` | EphemeralTestJunkOrCrashDump | Test / Crash Junk | note |
 | `SLC018` | LeftoverInstallerPackage | Installer | note |
 | `SLC019` | DocumentsAiTestResidue | Documents Residue | warning |
+| `SLC020` | AbandonedOrOrphanedAiSession | AI Sessions | note |
 
 ## Known Limitations
 

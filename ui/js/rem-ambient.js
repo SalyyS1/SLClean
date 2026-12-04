@@ -199,6 +199,7 @@
       { id: "tab-files", icon: "🧊", label: vi ? "Mở tab File lớn & Bản đồ khối Treemap" : "Open Large Files & Disk Treemap", hint: "Alt+4", run: () => switchTabSafe("files") },
       { id: "tab-apps", icon: "📦", label: vi ? "Mở tab Ứng dụng (Gỡ app ít dùng)" : "Open Installed Apps", hint: "Alt+2", run: () => switchTabSafe("apps") },
       { id: "tab-startup", icon: "⚡", label: vi ? "Mở tab Khởi động & Điểm Boot Grade" : "Open Startup & Boot Health Grade", hint: "Alt+6", run: () => switchTabSafe("startup") },
+      { id: "tab-sessions", icon: "AI", label: vi ? "Nghiên cứu Phiên AI & Ghi chú (dừng từ bao giờ)" : "Research AI Sessions & Notes (idle duration)", hint: "Alt+9", run: () => switchTabSafe("sessions") },
       { id: "theme", icon: "❄", label: vi ? "Đổi giao diện (Rem Aqua / Rem Twilight / Glacier)" : "Switch Theme (Rem Aqua / Rem Twilight / Glacier)", hint: currentTheme, run: () => applyTheme(THEMES[(THEMES.indexOf(currentTheme) + 1) % THEMES.length]) },
       { id: "fx", icon: "✨", label: vi ? "Chỉnh hiệu ứng nền động Anime (Nhẹ / Mơ màng / Tắt)" : "Cycle Anime Ambient FX (Calm / Dreamy / Off)", hint: currentFx, run: () => applyFx(FX_MODES[(FX_MODES.indexOf(currentFx) + 1) % FX_MODES.length]) },
       { id: "density", icon: "☰", label: vi ? "Đổi mật độ hàng (Thoải mái / Gọn nhẹ)" : "Toggle Row Density (Comfortable / Compact)", hint: currentDensity, run: () => applyDensity(currentDensity === "compact" ? "comfortable" : "compact") },
@@ -350,6 +351,7 @@
     document.getElementById("qa-large-files")?.addEventListener("click", () => switchTabSafe("files"));
     document.getElementById("qa-startup-grade")?.addEventListener("click", () => switchTabSafe("startup"));
     document.getElementById("qa-uninstalled")?.addEventListener("click", () => switchTabSafe("leftovers"));
+    document.getElementById("qa-ai-sessions")?.addEventListener("click", () => switchTabSafe("sessions"));
 
     const inp = document.getElementById("cmd-input");
     if (inp) {

@@ -37,6 +37,7 @@ function setLanguage(next) {
   if (typeof renderTweaks === "function") renderTweaks();
   if (typeof renderProcesses === "function") renderProcesses();
   if (typeof refreshMemoryStats === "function") refreshMemoryStats();
+  if (typeof renderSessions === "function") renderSessions();
   loadDrives();
   loadRecycle();
 }
@@ -177,7 +178,7 @@ async function scan() {
   if (scanning) return;
   scanning = true;
   scanCancelled = false;
-  for (const [k, it] of items) if (it.group !== "leftover") items.delete(k);
+  for (const [k, it] of items) if (it.group !== "leftover" && it.group !== "aisession") items.delete(k);
   Object.assign(scanStats, { total: 0, done: 0, artifacts: 0 });
   renderAll();
   $("#empty-artifacts").hidden = false;
@@ -334,6 +335,7 @@ async function runClean() {
     refreshTotals();
     // Nhóm trùng phải vẽ lại: bản vừa xoá biến mất, nhóm còn một bản thì hết là nhóm trùng.
     refreshDupesAfterClean();
+    if (typeof refreshSessionsAfterClean === "function") refreshSessionsAfterClean();
     $("#progress-close").hidden = false;
     loadDrives();
     loadRecycle();
@@ -498,7 +500,7 @@ document.addEventListener("keydown", (e) => {
   const inInput = tag === "input" || tag === "textarea" || tag === "select";
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
-    const map = { clean: "#search", files: "#big-search", dupes: "#dup-search", apps: "#app-search" };
+    const map = { clean: "#search", files: "#big-search", dupes: "#dup-search", apps: "#app-search", sessions: "#sess-search" };
     const input = $(map[activeTab] || "#search");
     if (input) { input.focus(); input.select(); }
   } else if (e.key === "F5" && !e.ctrlKey && !e.metaKey) {
@@ -506,9 +508,10 @@ document.addEventListener("keydown", (e) => {
     if (activeTab === "clean") scan();
     else if (activeTab === "dupes" && typeof scanDuplicates === "function") scanDuplicates();
     else if (activeTab === "files" && typeof scanBig === "function") scanBig();
-  } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key >= "1" && e.key <= "8") {
+    else if (activeTab === "sessions" && typeof scanSessions === "function") scanSessions();
+  } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key >= "1" && e.key <= "9") {
     e.preventDefault();
-    const order = ["clean", "apps", "leftovers", "files", "dupes", "startup", "history", "optimize"];
+    const order = ["clean", "apps", "leftovers", "files", "dupes", "startup", "history", "optimize", "sessions"];
     const nextTab = order[Number(e.key) - 1];
     if (nextTab && typeof switchTab === "function") switchTab(nextTab);
   } else if (!inInput && e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {

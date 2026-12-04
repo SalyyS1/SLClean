@@ -1,0 +1,186 @@
+.sess-agent-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.sess-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 24px;
+}
+
+.sess-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: start;
+  padding: 13px 15px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.sess-card:hover {
+  border-color: var(--accent, #38bdf8);
+}
+
+.sess-card--checked {
+  border-color: var(--accent, #38bdf8);
+  background: color-mix(in srgb, var(--panel) 88%, var(--accent, #38bdf8) 12%);
+}
+
+.sess-card--pinned {
+  border-left: 3px solid #2dd4bf;
+}
+
+.sess-card--gone {
+  opacity: 0.48;
+  text-decoration: line-through;
+}
+
+.sess-card__check {
+  margin-top: 3px;
+}
+
+.sess-card__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sess-card__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sess-card__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  margin: 0;
+  word-break: break-word;
+}
+
+.sess-card__summary {
+  font-size: 12.5px;
+  line-height: 1.48;
+  color: var(--dust);
+  margin: 0;
+  word-break: break-word;
+}
+
+.sess-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--dust);
+}
+
+.sess-card__stopped {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sess-card__stopped--active {
+  background: rgba(45, 212, 191, 0.14);
+  color: #5eead4;
+}
+
+.sess-card__stopped--recent {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.sess-card__stopped--idle {
+  background: rgba(251, 191, 36, 0.14);
+  color: #fcd34d;
+}
+
+.sess-card__stopped--abandoned,
+.sess-card__stopped--orphaned {
+  background: rgba(249, 115, 22, 0.16);
+  color: #fdba74;
+}
+
+.sess-card__note {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border-left: 3px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.09);
+  font-size: 12px;
+  color: var(--ink);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.sess-card__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 116px;
+}
+
+.sess-card__size {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.sess-card__actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.sess-dlg-box {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dust);
+  margin-bottom: 10px;
+  word-break: break-word;
+}
+
+.sess-dlg-box strong {
+  color: var(--ink);
+}
+
+.sess-dlg-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.sess-dlg-textarea {
+  width: 100%;
+  min-height: 86px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+  margin-bottom: 10px;
+}

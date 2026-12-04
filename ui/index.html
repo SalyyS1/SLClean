@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="css/dialog-and-toast.css">
   <link rel="stylesheet" href="css/settings-dialog.css">
   <link rel="stylesheet" href="css/optimize-tab.css">
+  <link rel="stylesheet" href="css/sessions-tab.css">
 </head>
 <body>
 <canvas id="rem-ambient-canvas" aria-hidden="true"></canvas>
@@ -38,7 +39,7 @@
         <circle cx="16" cy="16" r="3" fill="#09131e"/>
       </svg>
     </div>
-    <h1 class="rail__title">SLClean <small style="font-size:10px;font-weight:600;opacity:.75;-webkit-text-fill-color:var(--dust)">v0.70.1</small></h1>
+    <h1 class="rail__title">SLClean <small style="font-size:10px;font-weight:600;opacity:.75;-webkit-text-fill-color:var(--dust)">v0.71.0</small></h1>
     <button class="rail__lang" id="btn-lang" title="Tiếng Việt / English">EN</button>
     <p class="rail__tag" data-i18n="app.tagline">Dọn cache, rác AI/Codex &amp; tối ưu ổ đĩa</p>
   </header>
@@ -140,6 +141,10 @@
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 11.5a6 6 0 1 1 11 0"/><path d="M8 8.5 11 5.5"/><circle cx="8" cy="8.5" r="1.2"/></svg>
         <span data-i18n="tab.optimize">Tối ưu</span><b class="tab__badge" id="badge-optimize" hidden></b>
       </button>
+      <button class="tab" role="tab" data-tab="sessions" aria-selected="false">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="2.5" width="12" height="9" rx="2"/><path d="M5 6h6M5 8.5h4M5.5 11.5 4 14l3-2.5"/></svg>
+        <span data-i18n="tab.sessions">Phiên AI</span><b class="tab__badge" id="badge-sessions" hidden></b>
+      </button>
     </div>
     <button type="button" class="topbar__cmd" id="btn-cmd-open" title="Bảng lệnh nhanh (Ctrl+K)">
       <span>Lệnh nhanh</span><kbd>Ctrl K</kbd>
@@ -206,6 +211,13 @@
         <span>
           <span class="qa-card__title" data-i18n="qa.bootTitle">Điểm khởi động (A–F)</span>
           <span class="qa-card__sub" data-i18n="qa.bootSub">Tắt app tự chạy làm chậm Windows</span>
+        </span>
+      </button>
+      <button type="button" class="qa-card qa-card--mint" id="qa-ai-sessions" title="Tra cứu toàn bộ phiên AI, xem nội dung làm gì và dừng từ bao giờ">
+        <span class="qa-card__ico">AI</span>
+        <span>
+          <span class="qa-card__title" data-i18n="qa.sessionsTitle">Phiên AI &amp; Ghi chú</span>
+          <span class="qa-card__sub" data-i18n="qa.sessionsSub">Xem phiên làm gì, dừng từ bao giờ</span>
         </span>
       </button>
     </div>
@@ -431,6 +443,7 @@
       </div>
       <div class="board__tools">
         <button class="btn btn--amber" id="btn-ai-junk-scan" data-i18n="left.scanAiJunk">Quét rác AI / Test &amp; Bộ cài</button>
+        <button class="btn btn--line" id="btn-open-sessions-from-left" data-i18n="sess.openTabBtn">Tra cứu phiên AI</button>
         <button class="btn btn--ghost" id="btn-hygiene-export-html" title="Export Leftovers, AI Junk & Hygiene HTML Audit Report">Export HTML</button>
         <button class="btn btn--ghost" id="btn-hygiene-scan" data-i18n="left.scanHygiene">Quét thư mục rỗng &amp; symlink hỏng</button>
         <button class="btn btn--line" id="btn-left-scan" data-i18n="board.rescan">Quét lại</button>
@@ -755,6 +768,70 @@
       </section>
     </div>
   </section>
+
+  <!-- Tab Phien AI: tra cuu toan bo phien AI, ghi chu va thoi diem ngung su dung -->
+  <section class="pane" id="pane-sessions" role="tabpanel" hidden>
+    <header class="board__head">
+      <div class="hero">
+        <p class="hero__eyebrow" data-i18n="sess.eyebrow">Trình nghiên cứu phiên làm việc AI</p>
+        <p class="hero__value mono" id="sess-hero">-</p>
+        <p class="hero__sub" id="sess-sub" data-i18n="sess.subIdle">Quét toàn bộ phiên Claude Code, Codex, Antigravity, Gemini CLI, Cline, Roo Code, Copilot Chat, Cursor, Continue, Windsurf và Aider để biết từng phiên làm gì, ngừng dùng từ bao giờ và gắn ghi chú.</p>
+        <div class="scanbar" id="sess-scanbar" hidden><span class="scanbar__fill"></span></div>
+      </div>
+      <div class="board__tools">
+        <button class="btn btn--amber" id="btn-sess-scan" data-i18n="sess.rescan">Quét phiên AI</button>
+        <button class="btn btn--line" id="btn-sess-pick-stale" data-i18n="sess.pickStale">Chọn phiên đã dừng lâu</button>
+        <button class="btn btn--ghost" id="btn-sess-export" data-i18n="sess.exportHtml">Xuất HTML</button>
+      </div>
+    </header>
+
+    <div class="decision-banner" aria-label="AI Sessions Summary">
+      <button type="button" class="decision-tile decision-tile--docs is-active" data-sess-filter="all">
+        <span class="decision-tile__label" data-i18n="sess.tileAll">Tổng phiên AI</span>
+        <span class="decision-tile__val" id="sess-tile-all-val">0 B</span>
+        <span class="decision-tile__meta" id="sess-tile-all-meta">0 phiên</span>
+      </button>
+      <button type="button" class="decision-tile decision-tile--review" data-sess-filter="abandoned">
+        <span class="decision-tile__label" data-i18n="sess.tileAbandoned">Đã dừng lâu / Mồ côi</span>
+        <span class="decision-tile__val" id="sess-tile-abandoned-val">0 B</span>
+        <span class="decision-tile__meta" id="sess-tile-abandoned-meta">0 phiên</span>
+      </button>
+      <button type="button" class="decision-tile decision-tile--safe" data-sess-filter="active">
+        <span class="decision-tile__label" data-i18n="sess.tileActive">Đang dùng gần đây</span>
+        <span class="decision-tile__val" id="sess-tile-active-val">0</span>
+        <span class="decision-tile__meta" id="sess-tile-active-meta">&lt; 7 ngày</span>
+      </button>
+      <button type="button" class="decision-tile" data-sess-filter="annotated">
+        <span class="decision-tile__label" data-i18n="sess.tileNotes">Đã ghi chú / Ghim giữ</span>
+        <span class="decision-tile__val" id="sess-tile-notes-val">0</span>
+        <span class="decision-tile__meta" id="sess-tile-notes-meta">0 ghim giữ</span>
+      </button>
+    </div>
+
+    <div class="viewbar">
+      <label class="search">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg>
+        <input type="search" id="sess-search" data-i18n-placeholder="sess.search" placeholder="Tìm theo nội dung, prompt, dự án, nhánh git hoặc ghi chú..." spellcheck="false" autocomplete="off">
+      </label>
+      <div class="quick">
+        <select id="sess-sort" class="btn btn--line btn--sm" aria-label="Sort sessions">
+          <option value="idle_desc" data-i18n="sess.sortIdle">Dừng lâu nhất</option>
+          <option value="recent_desc" data-i18n="sess.sortRecent">Mới hoạt động nhất</option>
+          <option value="size_desc" data-i18n="sess.sortSize">Dung lượng lớn nhất</option>
+        </select>
+        <select id="sess-stale-days" class="btn btn--line btn--sm" aria-label="Stale threshold">
+          <option value="7">7d+</option>
+          <option value="14" selected>14d+</option>
+          <option value="30">30d+</option>
+          <option value="60">60d+</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="sess-agent-bar" id="sess-agent-bar"></div>
+    <p class="empty" id="empty-sessions" hidden></p>
+    <div class="sess-list" id="sess-list"></div>
+  </section>
 </main>
 
 <!-- Xác nhận trước khi xoá -->
@@ -907,6 +984,32 @@
   </form>
 </dialog>
 
+<dialog class="settings" id="session-note-dialog">
+  <div class="settings__form">
+    <h3 class="confirm__title" id="sess-dlg-title">AI Session</h3>
+    <div class="sess-dlg-box" id="sess-dlg-meta"></div>
+    <div class="sess-dlg-box" id="sess-dlg-prompts" hidden></div>
+    <p class="hero__eyebrow" data-i18n="sess.quickTags">Nhãn nhanh</p>
+    <div class="sess-dlg-tags">
+      <button type="button" class="quick__btn" data-sess-tag="in-progress" data-i18n="sess.tagInProgress">Đang làm dở</button>
+      <button type="button" class="quick__btn" data-sess-tag="done" data-i18n="sess.tagDone">Đã xong</button>
+      <button type="button" class="quick__btn" data-sess-tag="important" data-i18n="sess.tagImportant">Quan trọng</button>
+      <button type="button" class="quick__btn" data-sess-tag="reference" data-i18n="sess.tagReference">Tham khảo</button>
+    </div>
+    <label for="sess-dlg-note" class="hero__eyebrow" data-i18n="sess.yourNote">Ghi chú của bạn</label>
+    <textarea id="sess-dlg-note" class="sess-dlg-textarea" data-i18n-placeholder="sess.notePlaceholder" placeholder="Ghi lại phiên này làm gì, cần giữ lại hay có thể xóa..."></textarea>
+    <label class="mode" id="sess-dlg-keep-label" style="margin-bottom:12px">
+      <input type="checkbox" id="sess-dlg-keep">
+      <span class="mode__box" aria-hidden="true"></span>
+      <span class="mode__text" data-i18n="sess.pinKeep">Ghim giữ lại (khóa không cho dọn nhầm)</span>
+    </label>
+    <div class="confirm__actions">
+      <button type="button" class="btn btn--ghost" id="btn-sess-dlg-close" data-i18n="progress.close">Đóng</button>
+      <button type="button" class="btn btn--amber" id="btn-sess-dlg-save" data-i18n="sess.saveNote">Lưu ghi chú</button>
+    </div>
+  </div>
+</dialog>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="js/i18n-strings.js"></script>
@@ -922,6 +1025,7 @@
 <script src="js/startup-tab.js" defer></script>
 <script src="js/history-tab.js" defer></script>
 <script src="js/optimize-tab.js" defer></script>
+<script src="js/sessions-tab.js" defer></script>
 <script src="js/slclean-app.js" defer></script>
 </body>
 </html>

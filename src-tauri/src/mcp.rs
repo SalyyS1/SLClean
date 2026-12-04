@@ -518,7 +518,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "slclean_export_rules_badge",
-            "description": "Emit a shields.io Endpoint Badge JSON summarizing SLClean's built-in cache catalog specs and 19 OASIS SARIF v2.1.0 rules (SLC001-SLC019) (read-only).",
+            "description": "Emit a shields.io Endpoint Badge JSON summarizing SLClean's built-in cache catalog specs and 20 OASIS SARIF v2.1.0 rules (SLC001-SLC020) (read-only).",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": { "readOnlyHint": true }
         },
@@ -550,7 +550,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "slclean_list_rules",
-            "description": "List SLClean's built-in cache catalog specs and OASIS SARIF v2.1.0 rules (SLC001-SLC019).",
+            "description": "List SLClean's built-in cache catalog specs and OASIS SARIF v2.1.0 rules (SLC001-SLC020).",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": { "readOnlyHint": true }
         },
@@ -558,6 +558,32 @@ fn tool_definitions() -> Value {
             "name": "slclean_memory_status",
             "description": "Inspect live physical RAM usage, commit charge, and top memory-consuming processes (read-only).",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "annotations": { "readOnlyHint": true }
+        },
+        {
+            "name": "slclean_scan_ai_sessions",
+            "description": "Research local AI coding sessions across Claude Code, OpenAI Codex, Antigravity, Gemini CLI, Cline, Roo Code, Copilot Chat, Cursor, Continue, Windsurf, and Aider with extracted task summaries, idle duration since last activity, orphaned workspace status, and saved user notes (SLC020, read-only).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "roots": { "type": "array", "items": { "type": "string" } },
+                    "stale_days": { "type": "integer", "minimum": 1, "maximum": 3650 }
+                },
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": true }
+        },
+        {
+            "name": "slclean_export_ai_sessions_html",
+            "description": "Research all local AI coding sessions and render a self-contained dark-mode HTML audit report showing what each session worked on, when it stopped being used, and saved user notes (read-only).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "roots": { "type": "array", "items": { "type": "string" } },
+                    "stale_days": { "type": "integer", "minimum": 1, "maximum": 3650 }
+                },
+                "additionalProperties": false
+            },
             "annotations": { "readOnlyHint": true }
         }
     ])
@@ -1583,11 +1609,11 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
                 id,
                 json!({
                     "catalog_spec_count": specs.len(),
-                    "sarif_rule_count": 19,
+                    "sarif_rule_count": 20,
                     "badge": {
                         "schemaVersion": 1,
                         "label": "slclean rules",
-                        "message": format!("{} specs · 19 SARIF rules", specs.len()),
+                        "message": format!("{} specs · 20 SARIF rules", specs.len()),
                         "color": "brightgreen",
                     }
                 }),
@@ -1646,7 +1672,7 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
                 id,
                 json!({
                     "catalog_spec_count": specs.len(),
-                    "sarif_rules": ["SLC001","SLC002","SLC003","SLC004","SLC005","SLC006","SLC007","SLC008","SLC009","SLC010","SLC011","SLC012","SLC013","SLC014","SLC015","SLC016","SLC017","SLC018","SLC019"],
+                    "sarif_rules": ["SLC001","SLC002","SLC003","SLC004","SLC005","SLC006","SLC007","SLC008","SLC009","SLC010","SLC011","SLC012","SLC013","SLC014","SLC015","SLC016","SLC017","SLC018","SLC019","SLC020"],
                     "specs": specs,
                 }),
                 false,
@@ -1660,6 +1686,50 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
                 json!({
                     "memory": mem,
                     "top_processes": top,
+                }),
+                false,
+            )
+        }
+        "slclean_scan_ai_sessions" => {
+            let roots: Vec<PathBuf> = args
+                .and_then(|m| m.get("roots"))
+                .and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(PathBuf::from)).collect())
+                .unwrap_or_default();
+            let stale_days = args
+                .and_then(|m| m.get("stale_days"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(crate::ai_sessions::DEFAULT_STALE_DAYS);
+            let rep = crate::ai_sessions::scan_default(&roots, stale_days);
+            tool_outcome(
+                id,
+                json!({
+                    "report": rep,
+                    "badge": crate::ai_sessions::render_badge_json(&rep),
+                }),
+                false,
+            )
+        }
+        "slclean_export_ai_sessions_html" => {
+            let roots: Vec<PathBuf> = args
+                .and_then(|m| m.get("roots"))
+                .and_then(|v| v.as_array())
+                .map(|arr| arr.iter().filter_map(|x| x.as_str().map(PathBuf::from)).collect())
+                .unwrap_or_default();
+            let stale_days = args
+                .and_then(|m| m.get("stale_days"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(crate::ai_sessions::DEFAULT_STALE_DAYS);
+            let rep = crate::ai_sessions::scan_default(&roots, stale_days);
+            let html = crate::ai_sessions::render_html(&rep);
+            tool_outcome(
+                id,
+                json!({
+                    "total_count": rep.total_count,
+                    "abandoned_count": rep.abandoned_count,
+                    "abandoned_bytes": rep.abandoned_bytes,
+                    "html_bytes": html.len(),
+                    "html": html,
                 }),
                 false,
             )
@@ -1732,7 +1802,7 @@ mod tests {
         )
         .unwrap();
         let arr = tools["result"]["tools"].as_array().unwrap();
-        assert_eq!(arr.len(), 43);
+        assert_eq!(arr.len(), 45);
         let unique_names: std::collections::HashSet<&str> = arr.iter().filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(unique_names.len(), arr.len(), "MCP tool names must be strictly unique");
 
@@ -1954,7 +2024,7 @@ mod tests {
         assert_eq!(aij_html_resp["result"]["isError"], false);
         assert!(aij_html_resp["result"]["content"][0]["text"].as_str().unwrap().contains("<!doctype html>"));
         let rb_payload: Value = serde_json::from_str(rb_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(rb_payload["sarif_rule_count"], 19);
+        assert_eq!(rb_payload["sarif_rule_count"], 20);
         let mem_call = json!({
             "jsonrpc": "2.0",
             "id": 43,

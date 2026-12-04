@@ -4,9 +4,9 @@
 //! enforce CI runner disk budgets (`--max-reclaimable-gb`), or preview/execute safe cleanups.
 
 use crate::{
-    ai_junk, artifacts, big_files, blob_dupes, catalog, catalog_specs, cleaner, dead_links,
-    disk_health, drives, elevation, env_reclaimer, ledger, mcp, parallel, project_roots, projects,
-    report_export, sarif, settings, sizer, startup_audit,
+    ai_junk, ai_sessions, artifacts, big_files, blob_dupes, catalog, catalog_specs, cleaner,
+    dead_links, disk_health, drives, elevation, env_reclaimer, ledger, mcp, parallel,
+    project_roots, projects, report_export, sarif, settings, sizer, startup_audit,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -50,6 +50,14 @@ pub enum CliCommand {
         out: Option<PathBuf>,
     },
     ScanAiJunk {
+        roots: Vec<PathBuf>,
+        stale_days: u64,
+        sarif: Option<PathBuf>,
+        report_html: Option<PathBuf>,
+        badge_json: Option<PathBuf>,
+        out: Option<PathBuf>,
+    },
+    ScanAiSessions {
         roots: Vec<PathBuf>,
         stale_days: u64,
         sarif: Option<PathBuf>,
@@ -240,6 +248,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliCommand>, String> {
             "--scan-projects" => mode = Some("scan-projects"),
             "--scan-hygiene" => mode = Some("scan-hygiene"),
             "--scan-ai-junk" => mode = Some("scan-ai-junk"),
+            "--scan-ai-sessions" => mode = Some("scan-ai-sessions"),
             "--scan-extensions" => mode = Some("scan-extensions"),
             "--audit-startup" => mode = Some("audit-startup"),
             "--check-settings" => mode = Some("check-settings"),
@@ -410,6 +419,18 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliCommand>, String> {
             badge_json,
             out,
         })),
+        Some("scan-ai-sessions") => Ok(Some(CliCommand::ScanAiSessions {
+            roots: env_roots,
+            stale_days: if stale_days == env_reclaimer::DEFAULT_STALE_DAYS {
+                ai_sessions::DEFAULT_STALE_DAYS
+            } else {
+                stale_days
+            },
+            sarif: sarif_out,
+            report_html,
+            badge_json,
+            out,
+        })),
         Some("ledger") => Ok(Some(CliCommand::Ledger { out })),
         Some("memory-status") => Ok(Some(CliCommand::MemoryStatus { out })),
         Some("doctor") => Ok(Some(CliCommand::Doctor {
@@ -541,6 +562,7 @@ pub fn help_text() -> String {
            slclean --scan-envs [OPTIONS]     Audit or reclaim orphaned/stale envs & targets\n  \
            slclean --scan-projects [OPTIONS] Group build artifacts by project with .git mtime staleness\n  \
            slclean --scan-hygiene [OPTIONS]  Find empty leaf directories and dangling symlinks\n  \
+           slclean --scan-ai-sessions [OPT]  Research local AI sessions, notes & idle duration\n  \
            slclean --ledger [OPTIONS]        Inspect persistent cleanup audit ledger & lifetime freed\n  \
            slclean --clean-safe [OPTIONS]    Preview or clean safe caches as JSON\n\n\
          OPTIONS:\n  \
@@ -1201,6 +1223,23 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             }
             if let Some(badge_path) = badge_json.as_ref() {
                 let badge = ai_junk::render_badge_json(&report);
+                write_file_creating_dirs(badge_path, &serde_json::to_string_pretty(&badge).map_err(|e| e.to_string())?)?;
+            }
+            let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+            emit_output(&json, out.as_ref())?;
+            Ok(0)
+        }
+        CliCommand::ScanAiSessions { roots, stale_days, sarif, report_html, badge_json, out } => {
+            let report = ai_sessions::scan_default(&roots, stale_days);
+            if let Some(sarif_path) = sarif.as_ref() {
+                let doc = ai_sessions::render_sarif(&report);
+                write_file_creating_dirs(sarif_path, &serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?)?;
+            }
+            if let Some(html_path) = report_html.as_ref() {
+                write_file_creating_dirs(html_path, &ai_sessions::render_html(&report))?;
+            }
+            if let Some(badge_path) = badge_json.as_ref() {
+                let badge = ai_sessions::render_badge_json(&report);
                 write_file_creating_dirs(badge_path, &serde_json::to_string_pretty(&badge).map_err(|e| e.to_string())?)?;
             }
             let json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;

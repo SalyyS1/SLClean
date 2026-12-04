@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
   "name": "io.github.SalyyS1/SLClean",
-  "description": "Local-first Windows disk inspector and system optimizer with 8 desktop tabs (Scan, Optimize with RAM/Standby reducer, reversible Windows 11 tweaks, File-Lock Hunter, WinGet updater and batch quiet uninstaller, Startup, Apps, Storage, Health, History, Settings), 19 OASIS SARIF v2.1.0 CI rules (SLC001-SLC019), GitHub Marketplace Action, and a 43-tool read-only Stdio MCP Server (SLClean --mcp).",
-  "version": "0.70.1",
+  "description": "Local-first Windows disk inspector, AI session researcher/annotator, and system optimizer with 9 desktop tabs (Scan, Apps, Leftovers, Large Files, Duplicates, Startup, History, Optimize, AI Sessions), 20 OASIS SARIF v2.1.0 CI rules (SLC001-SLC020), GitHub Marketplace Action, and a 45-tool read-only Stdio MCP Server (SLClean --mcp).",
+  "version": "0.71.0",
   "repository": {
     "url": "https://github.com/SalyyS1/SLClean",
     "source": "github"

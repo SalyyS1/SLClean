@@ -7,7 +7,7 @@ branding:
 
 inputs:
   mode:
-    description: "Audit mode: scan-envs, scan-dupes, scan-projects, scan-hygiene, scan-ai-junk, doctor, memory-status, or scan-json"
+    description: "Audit mode: scan-envs, scan-dupes, scan-projects, scan-hygiene, scan-ai-junk, scan-ai-sessions, doctor, memory-status, or scan-json"
     required: false
     default: "scan-envs"
   stale-days:
@@ -93,7 +93,7 @@ runs:
         $mode = $env:INPUT_MODE
         $cliArgs = @("--$mode")
 
-        if ($mode -in @("scan-envs", "scan-projects", "scan-ai-junk") -and $env:INPUT_STALE_DAYS -ne "") {
+        if ($mode -in @("scan-envs", "scan-projects", "scan-ai-junk", "scan-ai-sessions") -and $env:INPUT_STALE_DAYS -ne "") {
           $cliArgs += @("--stale-days", $env:INPUT_STALE_DAYS)
         }
         if ($mode -eq "scan-envs" -and $env:INPUT_RECLAIM -eq "true") {
@@ -108,13 +108,13 @@ runs:
         if ($mode -in @("scan-envs", "scan-dupes", "scan-projects", "scan-json") -and $env:INPUT_MAX_GB -ne "") {
           $cliArgs += @("--max-reclaimable-gb", $env:INPUT_MAX_GB)
         }
-        if ($mode -in @("scan-envs", "scan-dupes", "scan-projects", "scan-hygiene", "scan-ai-junk", "doctor", "scan-json") -and $env:INPUT_SARIF -ne "") {
+        if ($mode -in @("scan-envs", "scan-dupes", "scan-projects", "scan-hygiene", "scan-ai-junk", "scan-ai-sessions", "doctor", "scan-json") -and $env:INPUT_SARIF -ne "") {
           $cliArgs += @("--sarif", $env:INPUT_SARIF)
         }
         if ($mode -ne "memory-status" -and $env:INPUT_HTML -ne "") {
           $cliArgs += @("--report-html", $env:INPUT_HTML)
         }
-        if ($mode -in @("scan-envs", "scan-dupes", "scan-projects", "scan-hygiene", "scan-ai-junk", "doctor") -and $env:INPUT_BADGE -ne "") {
+        if ($mode -in @("scan-envs", "scan-dupes", "scan-projects", "scan-hygiene", "scan-ai-junk", "scan-ai-sessions", "doctor") -and $env:INPUT_BADGE -ne "") {
           $cliArgs += @("--badge-json", $env:INPUT_BADGE)
         }
         if ($env:INPUT_OUT -ne "") {
@@ -144,7 +144,7 @@ runs:
 
         ARGS=("--${INPUT_MODE}")
         case "$INPUT_MODE" in
-          scan-envs|scan-projects|scan-ai-junk)
+          scan-envs|scan-projects|scan-ai-junk|scan-ai-sessions)
             if [ -n "$INPUT_STALE_DAYS" ]; then
               ARGS+=("--stale-days" "$INPUT_STALE_DAYS")
             fi
@@ -167,7 +167,7 @@ runs:
             ;;
         esac
         case "$INPUT_MODE" in
-          scan-envs|scan-dupes|scan-projects|scan-hygiene|scan-ai-junk|doctor|scan-json)
+          scan-envs|scan-dupes|scan-projects|scan-hygiene|scan-ai-junk|scan-ai-sessions|doctor|scan-json)
             if [ -n "$INPUT_SARIF" ]; then
               ARGS+=("--sarif" "$INPUT_SARIF")
             fi
@@ -177,7 +177,7 @@ runs:
           ARGS+=("--report-html" "$INPUT_HTML")
         fi
         case "$INPUT_MODE" in
-          scan-envs|scan-dupes|scan-projects|scan-hygiene|scan-ai-junk|doctor)
+          scan-envs|scan-dupes|scan-projects|scan-hygiene|scan-ai-junk|scan-ai-sessions|doctor)
             if [ -n "$INPUT_BADGE" ]; then
               ARGS+=("--badge-json" "$INPUT_BADGE")
             fi

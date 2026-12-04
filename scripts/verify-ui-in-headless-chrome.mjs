@@ -318,7 +318,95 @@ await page.addInitScript((fake) => {
           }
           case "list_clean_ledger": return { runs: [] };
           case "clean_ledger_summary": return { total_runs: 0, total_freed_bytes: 0, trash_runs: 0, permanent_runs: 0 };
-          case "check_for_updates": return { current_version: "0.70.1", latest_version: "0.70.1", has_update: false, release_url: "", installer_url: null, published_at: "" };
+          case "check_for_updates": return { current_version: "0.71.0", latest_version: "0.71.0", has_update: false, release_url: "", installer_url: null, published_at: "" };
+          case "scan_ai_sessions": {
+            const nowSec = Math.floor(Date.now() / 1000);
+            return {
+              scanned_at: nowSec,
+              stale_days: args?.staleDays || 14,
+              total_count: 2,
+              total_bytes: 18 * 1024 * 1024,
+              active_count: 1,
+              abandoned_count: 1,
+              abandoned_bytes: 12 * 1024 * 1024,
+              orphaned_count: 1,
+              annotated_count: 0,
+              pinned_count: 0,
+              agents: [
+                { agent: "claude-code", label: "Claude Code", count: 1, bytes: 12 * 1024 * 1024 },
+                { agent: "antigravity", label: "Antigravity", count: 1, bytes: 6 * 1024 * 1024 },
+              ],
+              sessions: [
+                {
+                  id: "aisess-demo-claude",
+                  session_key: "sess-111",
+                  agent: "claude-code",
+                  agent_label: "Claude Code",
+                  title: "Refactor JWT login flow",
+                  summary: "Refactor JWT login flow - Repo: old-api | Branch: feat/auth | 18 msgs",
+                  first_prompt: "Refactor JWT login flow with refresh tokens",
+                  last_prompt: "Add unit tests for expired token edge case",
+                  workspace: "C:\\Work\\old-api",
+                  workspace_exists: false,
+                  git_branch: "feat/auth",
+                  model: "claude-sonnet-4",
+                  artifacts: [],
+                  primary_path: "C:\\Users\\Salyyy\\.claude\\projects\\-old-api\\sess-111.jsonl",
+                  paths: ["C:\\Users\\Salyyy\\.claude\\projects\\-old-api\\sess-111.jsonl"],
+                  bytes: 12 * 1024 * 1024,
+                  turn_count: 18,
+                  started_at: nowSec - 45 * 86400,
+                  last_active_at: nowSec - 32 * 86400,
+                  idle_hours: 32 * 24,
+                  idle_days: 32,
+                  status: "orphaned",
+                  verdict: "safe_delete",
+                  user_note: "",
+                  user_tags: [],
+                  pinned_keep: false,
+                  note_updated_at: null,
+                },
+                {
+                  id: "aisess-demo-ag",
+                  session_key: "uuid-ag-1",
+                  agent: "antigravity",
+                  agent_label: "Antigravity",
+                  title: "Build Crystal Aqua Theme",
+                  summary: "Build Crystal Aqua Theme - Docs: implementation_plan.md",
+                  first_prompt: "Design crystal aqua theme for SLPaste",
+                  last_prompt: null,
+                  workspace: null,
+                  workspace_exists: true,
+                  git_branch: null,
+                  model: "gemini-2.5-pro",
+                  artifacts: ["implementation_plan.md"],
+                  primary_path: "C:\\Users\\Salyyy\\.gemini\\antigravity\\conversations\\uuid-ag-1.db",
+                  paths: ["C:\\Users\\Salyyy\\.gemini\\antigravity\\conversations\\uuid-ag-1.db"],
+                  bytes: 6 * 1024 * 1024,
+                  turn_count: 9,
+                  started_at: nowSec - 7200,
+                  last_active_at: nowSec - 600,
+                  idle_hours: 0,
+                  idle_days: 0,
+                  status: "active",
+                  verdict: "keep",
+                  user_note: "",
+                  user_tags: [],
+                  pinned_keep: false,
+                  note_updated_at: null,
+                },
+              ],
+            };
+          }
+          case "save_ai_session_note": return {
+            session_id: args.sessionId,
+            note: args.note || "",
+            tags: args.tags || [],
+            pinned_keep: !!args.pinnedKeep,
+            updated_at: Math.floor(Date.now() / 1000),
+          };
+          case "delete_ai_session_note": return null;
+          case "export_ai_sessions_html": return "<!doctype html><html><body>SLClean AI Sessions</body></html>";
           case "memory_stats": return { total_phys_bytes: 16 * 1024 ** 3, avail_phys_bytes: 5.2 * 1024 ** 3, used_phys_bytes: 10.8 * 1024 ** 3, used_pct: 67.5, commit_total_bytes: 12 * 1024 ** 3, commit_limit_bytes: 20 * 1024 ** 3 };
           case "reduce_memory": return { before_used_bytes: 10.8 * 1024 ** 3, after_used_bytes: 8.9 * 1024 ** 3, freed_bytes: 1.9 * 1024 ** 3, trimmed_processes: 42, standby_purged: !!args?.purgeStandby, elevated: false };
           case "list_system_tweaks": return [
@@ -675,12 +763,25 @@ const optTweakOn = await page.locator('#opt-tweaks-list .tweak-item[data-tweak-i
 const optProcCount = await page.locator("#opt-proc-body tr").count();
 await page.screenshot({ path: path.join(shots, "slclean-optimize.png") });
 
+// Tab Phien AI: research sessions, note dialog, and Keep lock.
+await page.click('[data-tab="sessions"]');
+await page.waitForFunction(() => document.querySelectorAll("#sess-list .sess-card").length === 2, null, { timeout: 10000 });
+const sessHero = await page.locator("#sess-hero").textContent();
+await page.click('[data-sess-note="aisess-demo-claude"]');
+await page.waitForTimeout(100);
+await page.fill("#sess-dlg-note", "Giu lai de xem lai JWT refresh token");
+await page.click("#sess-dlg-keep-label");
+await page.click("#btn-sess-dlg-save");
+await page.waitForTimeout(150);
+const sessPinnedDisabled = await page.locator('[data-sess-check="aisess-demo-claude"]').isDisabled();
+const sessNoteRendered = await page.locator('.sess-card[data-sess-id="aisess-demo-claude"] .sess-card__note').textContent();
+
 console.log(JSON.stringify({ fonts, rowsCount, heroBytes, tallyAfterScan, measuringLeft, searchRows, groupCounts, enTexts, langSaved, chipCount, savedRoots, toastText, tallyRebuild, gainD, confirmTitle, doneText, nowText, goneRows, tallyAfterClean, quickTitle, overflow,
   appsHero, appsSub, appsOrder, appsBadge, appsLastUsed, neverRows, componentRows, deadRows, deadLocked, askDeadTitle, askDeadOptionHidden, toastDead, appsBadgeAfter, askUninstallTitle, askLeftoverTitle, askLeftoverPath, toastLeftover, blockbenchGone, paintUninstallDisabled, appsSearchRows,
   leftHero, leftBadge, leftRows, tallyLeftover, cleanBadge, leftoverConfirmTitle, leftoverDoneText, leftoverGoneRows, leftPackagesRows, leftRowsAfterRescan, tabStored,
   bigHero, bigSub, bigBadge, bigRows, tallyBig, cleanBadgeBig, foundAfterBig, mapTop, mapLevel2, mapCrumbs, mapBackAtTop, bigRowsAtGb, thresholdSaved,
   dupHero, dupSub, dupBadge, dupPreChecked, dupGroupsShown, dupTallyOne, dupToastOne, dupWarn, dupAllCheckedClass, dupCollapsedHidden, dupAt100, dupMinSaved,
   startHero, startSub, startBadge, startRows, steamAfter, startHeroAfterOff, toastOff, adminToast, adminStillOn, brokenRows, askStartTitle, startupAfterRemove, startBadgeAfter, staleRows, staleAfterOff,
-  snapsRecorded, histHero, histSub, histDrives, histRows, histGrew, histNew, histHint, histRowsEn, optHero, optRamToast, optTweakOn, optProcCount, errors }, null, 2));
+  snapsRecorded, histHero, histSub, histDrives, histRows, histGrew, histNew, histHint, histRowsEn, optHero, optRamToast, optTweakOn, optProcCount, sessHero, sessPinnedDisabled, sessNoteRendered, errors }, null, 2));
 await browser.close();
 if (errors.length) process.exit(1);
