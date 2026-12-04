@@ -25,7 +25,7 @@ portable exe from [Releases](../../releases); the binary is unsigned, so SmartSc
 
 ![SLClean v0.71 Bento Feature Overview](docs/slclean-bento-card.png)
 
-> Video Full HD 60 FPS kèm âm thanh: [Video ngang 16:9 (1080p60)](https://github.com/SalyyS1/SLScreen/releases/download/v2.3.0/SLClean-Product-Showcase-16x9-1080p60.mp4) | [Video dọc 9:16 Reels](https://github.com/SalyyS1/SLScreen/releases/download/v2.3.0/SLClean-Product-Reel-9x16-1080x1920-60fps.mp4)
+> Video Full HD 60 FPS kèm âm thanh: [Video ngang 16:9 (1080p60)](https://github.com/SalyyS1/SLScreen/releases/download/v2.3.1/SLClean-Product-Showcase-16x9-1080p60.mp4) | [Video dọc 9:16 Reels](https://github.com/SalyyS1/SLScreen/releases/download/v2.3.1/SLClean-Product-Reel-9x16-1080x1920-60fps.mp4)
 
 ![Tab Dọn dẹp](scripts/shots/slclean-real-vi.png)
 
