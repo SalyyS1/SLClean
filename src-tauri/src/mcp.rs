@@ -518,7 +518,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "slclean_export_rules_badge",
-            "description": "Emit a shields.io Endpoint Badge JSON summarizing SLClean's built-in cache catalog specs and 18 OASIS SARIF v2.1.0 rules (SLC001-SLC018) (read-only).",
+            "description": "Emit a shields.io Endpoint Badge JSON summarizing SLClean's built-in cache catalog specs and 19 OASIS SARIF v2.1.0 rules (SLC001-SLC019) (read-only).",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": { "readOnlyHint": true }
         },
@@ -550,7 +550,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "slclean_list_rules",
-            "description": "List SLClean's built-in cache catalog specs and OASIS SARIF v2.1.0 rules (SLC001-SLC018).",
+            "description": "List SLClean's built-in cache catalog specs and OASIS SARIF v2.1.0 rules (SLC001-SLC019).",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": { "readOnlyHint": true }
         },

@@ -3,7 +3,7 @@ name: CI & Windows Release
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v*.*.*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -54,6 +54,33 @@ jobs:
               process.exit(1);
             }
             console.log(`Verified ${vi.length} bilingual UI string keys.`);
+          '
+
+      - name: Validate GitHub Marketplace action.yml and server.json
+        shell: pwsh
+        run: |
+          node -e '
+            const fs = require("fs");
+            const action = fs.readFileSync("action.yml", "utf8");
+            const nameMatch = action.match(/^name:\s*"?([^"\r\n]+)"?/m);
+            const descMatch = action.match(/^description:\s*"?([^"\r\n]+)"?/m);
+            const iconMatch = action.match(/^\s+icon:\s*"?([^"\r\n]+)"?/m);
+            const colorMatch = action.match(/^\s+color:\s*"?([^"\r\n]+)"?/m);
+            const validColors = new Set(["white", "yellow", "blue", "green", "orange", "red", "purple", "gray-dark"]);
+            if (!nameMatch || !nameMatch[1].trim()) throw new Error("action.yml missing name");
+            if (!descMatch || !descMatch[1].trim()) throw new Error("action.yml missing description");
+            const descLen = descMatch[1].trim().length;
+            if (descLen >= 125) throw new Error(`action.yml description too long for GitHub Marketplace: ${descLen} >= 125`);
+            if (!iconMatch || !iconMatch[1].trim()) throw new Error("action.yml missing branding.icon");
+            if (!colorMatch || !validColors.has(colorMatch[1].trim())) throw new Error("action.yml invalid branding.color");
+            const cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
+            const cargoVer = cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+            const tauriVer = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8")).version;
+            const server = JSON.parse(fs.readFileSync("server.json", "utf8"));
+            if (!cargoVer || server.version !== cargoVer || tauriVer !== cargoVer) {
+              throw new Error(`Version mismatch: Cargo=${cargoVer}, tauri=${tauriVer}, server.json=${server.version}`);
+            }
+            console.log(`Marketplace preflight OK: "${nameMatch[1].trim()}" (desc ${descLen}/124 chars, v${cargoVer})`);
           '
 
       - name: Run Rust unit tests on Windows

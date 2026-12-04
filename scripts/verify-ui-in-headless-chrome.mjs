@@ -318,7 +318,7 @@ await page.addInitScript((fake) => {
           }
           case "list_clean_ledger": return { runs: [] };
           case "clean_ledger_summary": return { total_runs: 0, total_freed_bytes: 0, trash_runs: 0, permanent_runs: 0 };
-          case "check_for_updates": return { current_version: "0.70.0", latest_version: "0.70.0", has_update: false, release_url: "", installer_url: null, published_at: "" };
+          case "check_for_updates": return { current_version: "0.70.1", latest_version: "0.70.1", has_update: false, release_url: "", installer_url: null, published_at: "" };
           case "memory_stats": return { total_phys_bytes: 16 * 1024 ** 3, avail_phys_bytes: 5.2 * 1024 ** 3, used_phys_bytes: 10.8 * 1024 ** 3, used_pct: 67.5, commit_total_bytes: 12 * 1024 ** 3, commit_limit_bytes: 20 * 1024 ** 3 };
           case "reduce_memory": return { before_used_bytes: 10.8 * 1024 ** 3, after_used_bytes: 8.9 * 1024 ** 3, freed_bytes: 1.9 * 1024 ** 3, trimmed_processes: 42, standby_purged: !!args?.purgeStandby, elevated: false };
           case "list_system_tweaks": return [
