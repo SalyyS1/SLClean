@@ -553,6 +553,12 @@ fn tool_definitions() -> Value {
             "description": "List SLClean's built-in cache catalog specs and OASIS SARIF v2.1.0 rules (SLC001-SLC018).",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
             "annotations": { "readOnlyHint": true }
+        },
+        {
+            "name": "slclean_memory_status",
+            "description": "Inspect live physical RAM usage, commit charge, and top memory-consuming processes (read-only).",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
+            "annotations": { "readOnlyHint": true }
         }
     ])
 }
@@ -1646,6 +1652,18 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
                 false,
             )
         }
+        "slclean_memory_status" => {
+            let mem = crate::memory_and_locks::query_memory_stats();
+            let top = crate::memory_and_locks::list_top_processes(10);
+            tool_outcome(
+                id,
+                json!({
+                    "memory": mem,
+                    "top_processes": top,
+                }),
+                false,
+            )
+        }
         unknown => rpc_error(id, -32602, &format!("Unknown tool: {}", unknown)),
     }
 }
@@ -1714,7 +1732,7 @@ mod tests {
         )
         .unwrap();
         let arr = tools["result"]["tools"].as_array().unwrap();
-        assert_eq!(arr.len(), 42);
+        assert_eq!(arr.len(), 43);
         let unique_names: std::collections::HashSet<&str> = arr.iter().filter_map(|t| t["name"].as_str()).collect();
         assert_eq!(unique_names.len(), arr.len(), "MCP tool names must be strictly unique");
 
@@ -1768,6 +1786,14 @@ mod tests {
         assert_eq!(startup_payload["high_impact_count"], 1);
 
         let dir = std::env::temp_dir().join("slclean_mcp_hygiene_test");
+        let mem_call = json!({
+            "jsonrpc": "2.0",
+            "id": 43,
+            "method": "tools/call",
+            "params": { "name": "slclean_memory_status", "arguments": {} }
+        });
+        let mem_resp: Value = serde_json::from_str(&handle_message(&mem_call.to_string()).unwrap()).unwrap();
+        assert_eq!(mem_resp["result"]["isError"], false);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("empty_leaf")).unwrap();
         std::fs::write(dir.join("heavy.bin"), vec![1u8; 4096]).unwrap();
@@ -1929,6 +1955,14 @@ mod tests {
         assert!(aij_html_resp["result"]["content"][0]["text"].as_str().unwrap().contains("<!doctype html>"));
         let rb_payload: Value = serde_json::from_str(rb_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(rb_payload["sarif_rule_count"], 19);
+        let mem_call = json!({
+            "jsonrpc": "2.0",
+            "id": 43,
+            "method": "tools/call",
+            "params": { "name": "slclean_memory_status", "arguments": {} }
+        });
+        let mem_resp: Value = serde_json::from_str(&handle_message(&mem_call.to_string()).unwrap()).unwrap();
+        assert_eq!(mem_resp["result"]["isError"], false);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

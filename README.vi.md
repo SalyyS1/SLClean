@@ -21,17 +21,20 @@ portable exe from [Releases](../../releases); the binary is unsigned, so SmartSc
 
 ![Tab Dọn dẹp](scripts/shots/slclean-real-vi.png)
 
-## Bảy tab
+## Tám tab tích hợp
 
 | Tab | Làm gì |
 |---|---|
 | **Dọn dẹp** | Cache, thư mục tạm và artifact build trên mọi ổ, xem **Theo dự án (`.git`)**, xuất báo cáo **HTML/CSV**, dải tổng quan an toàn, phân loại chi tiết. |
-| **Ứng dụng** | Mọi app đã cài kèm lần mở cuối theo Windows ghi. Gỡ app, hoặc xoá mục "chết" mà Settings không gỡ được. |
-| **Thư mục thừa** | Thư mục trong AppData/ProgramData/Program Files app đã gỡ để sót, tích hợp **Trợ Lý Quyết Định Rác AI / Codex `Documents` (`SLC019`) & Bộ Cài Thừa (`SLC016–SLC019`)** (nhật ký/tạm Claude/Codex/Cursor, thư mục test Codex rơi vãi trong `Documents` & `OneDrive\Documents` nhưng luôn bảo vệ file Office/PDF/ảnh cá nhân, `.pytest_cache`, `playwright-report`, `test-results`, file crash dump, worktree AI chống xóa nhầm code chưa commit, bộ cài `.exe`/`.msi` cũ) kèm **Dải 4 Thẻ Quyết Định Trực Tiếp**, nút **Chọn Xóa An Toàn 1-click**, và **Bộ quét vệ sinh (`SLC010`)**. |
+| **Ứng dụng** | Mọi app đã cài kèm lần mở cuối theo Windows ghi. Hỗ trợ **kiểm tra và cập nhật phần mềm qua Winget 1-click**, **gỡ hàng loạt có chọn chế độ gỡ im lặng (QuietUninstall / MSI)** kèm tự quét thư mục còn sót, và xoá mục registry chết. |
+| **Thư mục thừa** | Thư mục trong AppData/ProgramData/Program Files app đã gỡ để sót, tích hợp **Trợ Lý Quyết Định Rác AI / Codex `Documents` (`SLC019`) & Bộ Cài Thừa (`SLC016-SLC019`)** kèm **Dải 4 Thẻ Quyết Định Trực Tiếp**, nút **Chọn Xóa An Toàn 1-click**, và **Bộ quét vệ sinh (`SLC010`)**. |
 | **File lớn** | File đơn lẻ từ ngưỡng trở lên, kèm bản đồ thư mục và biểu đồ **Squarified Treemap** tương tác. |
 | **File trùng** | Nhóm file giống hệt nhau từng byte, kèm nút chọn nhanh an toàn **Giữ bản mới nhất / Giữ bản cũ nhất** (luôn chừa lại ít nhất 1 bản gốc). |
 | **Khởi động** | Mục tự chạy cùng Windows: Run, thư mục Startup, scheduled task. Bật/tắt không xoá. |
-| **Nhật ký** | So hai lần quét, xuất **Báo cáo Sức khoẻ Ổ đĩa HTML 1 cú bấm (`Export Digest HTML`)**, và lưu **Sổ cái các lần dọn (Clean Run Ledger)** theo dõi tổng dung lượng đã giải phóng & lịch sử khôi phục Thùng rác. |
+| **Nhật ký** | So hai lần quét, xuất **Báo cáo Sức khoẻ Ổ đĩa HTML 1 cú bấm (`Export Digest HTML`)**, và lưu **Sổ cái các lần dọn (Clean Run Ledger)**. |
+| **Tối ưu** | **Giải phóng RAM & Standby List trực tiếp bằng Win32 API**, **10 tinh chỉnh Windows 11 an toàn có thể hoàn tác** (menu chuột phải đầy đủ, End Task trên Taskbar, tắt Bing Start Search, tắt quảng cáo/mẹo, tắt GameDVR, tắt gia tốc chuột), tác vụ bảo trì nhanh (Xóa cache DNS, Khởi động lại Explorer, Nguồn hiệu năng cao), **Tìm tiến trình đang khóa file (Restart Manager)** và **Giám sát tiến trình tiêu thụ RAM cao**. |
+
+> **Cột mốc v0.70.0 (All-in-One System Optimizer):** Tích hợp bộ giải phóng RAM & Standby List, tinh chỉnh Windows 11/quyền riêng tư an toàn, tìm tiến trình khóa file bằng Restart Manager, giám sát tiến trình RAM cao, cập nhật ứng dụng qua Winget, gỡ hàng loạt chế độ êm kèm quét thư mục sót, bổ sung cache WebView2/Font/Tauri/VS Code, lệnh CLI `--memory-status` và 43 công cụ MCP (`slclean_memory_status`).
 
 > **Cột mốc v0.60.0 (Rem Aqua UI/UX Edition):** **Đập đi xây lại toàn bộ UI/UX kính mờ Rem Aqua ôn hòa dễ chịu cho mắt** (3 theme đổi trực tiếp `Rem Aqua`, `Rem Twilight`, `Glacier Light` + nền động anime tinh thể băng/cánh hoa siêu nhẹ tự dừng khi ẩn + chế độ mật độ Thoải mái/Gọn nhẹ), **Bảng lệnh nhanh `Ctrl+K` + Hộp phím tắt `?` + Nút Quét Toàn Diện 1-Click**, **Trình quét rác Codex trong `Documents` & `OneDrive\Documents` (`SLC019`)** bảo vệ file cá nhân & git dirty, **19 quy tắc SARIF (`SLC001–SLC019`)**, và **MCP Server 42 công cụ chỉ-đọc (`SLClean --mcp`)**.
 

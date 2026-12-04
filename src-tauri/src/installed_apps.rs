@@ -42,6 +42,7 @@ pub struct DesktopApp {
     /// EstimatedSize của registry (byte); 0 nếu không ghi.
     pub est_bytes: u64,
     pub uninstall: Option<String>,
+    pub quiet_uninstall: Option<String>,
     pub msi: bool,
     pub dead: bool,
 }
@@ -132,7 +133,8 @@ fn read_one(hive: Hive, wow64: bool, key: &registry::Key, name: &str) -> Option<
     if key.dword("SystemComponent") == Some(1) || key.string("ParentKeyName").is_some() || key.string("ReleaseType").is_some() {
         return None;
     }
-    let uninstall = key.string("UninstallString").or_else(|| key.string("QuietUninstallString"));
+    let quiet_uninstall = key.string("QuietUninstallString");
+    let uninstall = key.string("UninstallString").or_else(|| quiet_uninstall.clone());
     let location = key.string("InstallLocation").and_then(|s| clean_dir(&s));
     let (file, _) = uninstall.as_deref().and_then(split_command).unwrap_or_default();
     let msi = !file.is_empty() && is_msi(&file);
@@ -181,6 +183,7 @@ fn read_one(hive: Hive, wow64: bool, key: &registry::Key, name: &str) -> Option<
         installed,
         est_bytes: key.dword("EstimatedSize").map(|kb| kb as u64 * 1024).unwrap_or(0),
         uninstall,
+        quiet_uninstall,
         msi,
         dead,
     })
@@ -230,8 +233,25 @@ pub fn exists(app: &DesktopApp) -> bool {
 /// Chạy trình gỡ của hãng (nó tự xin UAC nếu cần) và chờ nó cùng tiến trình con kết thúc.
 /// Mã lỗi ngắn: "no-uninstaller", "uninstaller-missing", "uac-cancelled", "launch-failed: …".
 pub fn run_uninstaller(app: &DesktopApp) -> Result<(), String> {
-    let cmd = app.uninstall.as_deref().ok_or("no-uninstaller")?;
-    let (file, params) = split_command(cmd).ok_or("no-uninstaller")?;
+    run_uninstaller_ext(app, false)
+}
+
+/// Run vendor uninstaller, preferring silent/quiet switches when requested.
+pub fn run_uninstaller_ext(app: &DesktopApp, prefer_quiet: bool) -> Result<(), String> {
+    let cmd = if prefer_quiet {
+        app.quiet_uninstall.as_deref().or(app.uninstall.as_deref())
+    } else {
+        app.uninstall.as_deref()
+    }
+    .ok_or("no-uninstaller")?;
+    let (file, mut params) = split_command(cmd).ok_or("no-uninstaller")?;
+    if prefer_quiet && app.quiet_uninstall.is_none() && is_msi(&file) {
+        let lower = params.to_ascii_lowercase();
+        if !lower.contains("/qn") && !lower.contains("/quiet") {
+            let replaced = params.replace("/I", "/X").replace("/i", "/X");
+            params = format!("{replaced} /qn /norestart").trim().to_string();
+        }
+    }
     if let Some(p) = abs_exe(&file) {
         if !p.is_file() {
             return Err("uninstaller-missing".into());

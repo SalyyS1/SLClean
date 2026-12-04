@@ -34,6 +34,9 @@ function setLanguage(next) {
   renderAll();
   renderApps();
   renderHistory();
+  if (typeof renderTweaks === "function") renderTweaks();
+  if (typeof renderProcesses === "function") renderProcesses();
+  if (typeof refreshMemoryStats === "function") refreshMemoryStats();
   loadDrives();
   loadRecycle();
 }
@@ -503,9 +506,9 @@ document.addEventListener("keydown", (e) => {
     if (activeTab === "clean") scan();
     else if (activeTab === "dupes" && typeof scanDuplicates === "function") scanDuplicates();
     else if (activeTab === "files" && typeof scanBig === "function") scanBig();
-  } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key >= "1" && e.key <= "7") {
+  } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key >= "1" && e.key <= "8") {
     e.preventDefault();
-    const order = ["clean", "apps", "leftovers", "files", "dupes", "startup", "history"];
+    const order = ["clean", "apps", "leftovers", "files", "dupes", "startup", "history", "optimize"];
     const nextTab = order[Number(e.key) - 1];
     if (nextTab && typeof switchTab === "function") switchTab(nextTab);
   } else if (!inInput && e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -545,5 +548,6 @@ for (const gc of document.querySelectorAll("[data-group-check]")) {
   } catch { /* mặc định xoá thẳng */ }
   switchTab(activeTab);
   if (activeTab !== "clean") tabShown.add("clean");
+  if (typeof refreshMemoryStats === "function") refreshMemoryStats();
   scan();
 })();

@@ -19,17 +19,20 @@ Grab the latest build from [GitHub Releases](https://github.com/SalyyS1/SLClean/
 
 ![SLClean Clean tab in English](scripts/shots/slclean-real-en.png)
 
-## Seven Integrated Tabs
+## Eight Integrated Tabs
 
 | Tab | What It Does |
 |---|---|
 | **Clean** | Scans developer, AI, browser, app, game, and Windows caches alongside project build artifacts across all drives, measuring real disk usage, grouping by `.git` project staleness (`By project`), exporting HTML/CSV audit reports, and tagging every item by safety level. |
-| **Apps** | Lists every installed desktop and Microsoft Store app with real measured folder sizes and Windows last-opened dates. Launches official uninstallers or removes dead registry entries that Windows Settings cannot clear. |
-| **Leftovers** | Finds orphaned folders inside `AppData`, `ProgramData`, `Program Files`, and `Local\Packages` unclaimed by any installed app, plus the **Smart AI-Junk, Codex `Documents` Junk (`SLC019`) & Leftover Installer Decision Assistant (`SLC016–SLC019`)** (Claude/Codex/Cursor logs, stray `Documents` & `OneDrive\Documents` Codex test folders while protecting personal Office/PDF/media files, `.pytest_cache`, `playwright-report`, `test-results`, crash dumps, git-dirty-protected AI worktrees, forgotten `.exe`/`.msi` installers) with **Live Decision Summary Banner** (`Safe Delete / Documents-Codex / Review / Protected`), 1-click **Select Safe Only**, and **Hygiene Scanner (`SLC010`)**. |
+| **Apps** | Lists every installed desktop and Microsoft Store app with real measured folder sizes and Windows last-opened dates. Supports **1-click WinGet outdated app updates** (single or all), **multi-select batch uninstall with quiet mode** (`QuietUninstallString` / MSI `/qn`) and automatic post-uninstall leftover cleanup, plus dead registry removal. |
+| **Leftovers** | Finds orphaned folders inside `AppData`, `ProgramData`, `Program Files`, and `Local\Packages` unclaimed by any installed app, plus the **Smart AI-Junk, Codex `Documents` Junk (`SLC019`) & Leftover Installer Decision Assistant (`SLC016-SLC019`)** with **Live Decision Summary Banner**, 1-click **Select Safe Only**, and **Hygiene Scanner (`SLC010`)**. |
 | **Large Files** | Walks all drives in a single pass to surface individual files above your size threshold alongside a three-level directory usage map and an interactive **Squarified Treemap** drill-down view. |
 | **Duplicates** | Groups files that are identical byte for byte (size -> first 4 KB -> streaming SHA-256) with safe **Keep newest / Keep oldest** pickers that always leave at least one copy intact. |
 | **Startup** | Displays Windows startup entries from Registry `Run` keys, Startup folders, and Scheduled Tasks with non-destructive on/off toggles. |
 | **History** | Records a size snapshot after each scan, diffs any two snapshots, and displays the persistent **Clean Run Ledger** with lifetime reclaimed bytes and Recycle Bin recovery audit trail. |
+| **Optimize** | Native Win32 **RAM & Standby List Optimizer** (working-set trim + elevated Standby purge), **10 reversible Windows 11 shell, privacy, and performance tweaks** (classic context menu, Taskbar End Task, disable Bing Start search, disable ads/tips, GameDVR, raw mouse input), quick maintenance actions (Flush DNS, Restart Explorer, High Performance power plan), **Restart Manager File-Lock Hunter**, and a **Top RAM/CPU Process Inspector**. |
+
+> **v0.70.0 System Optimizer Suite:** Integrates native RAM working-set & Standby List reduction, reversible Windows 11 shell/privacy/gaming tweaks, Restart Manager file-lock inspection, live top-process management, graphical WinGet 1-click updates, multi-select quiet batch uninstall, expanded WebView2/Font/Tauri/VS Code cache rules, CLI `--memory-status`, and 43 read-only MCP tools (`slclean_memory_status`).
 
 > **v0.60.0 Rem Aqua UI/UX Milestone:** **Complete Rem Aqua Frosted-Glass UI/UX Rebuild** (3 eye-friendly themes `Rem Aqua`, `Rem Twilight`, `Glacier Light` + toggleable low-CPU animated anime ice-crystal & sakura-petal backdrop + Comfortable/Compact density toggle), **Universal `Ctrl+K` Command Palette + `?` Shortcuts Cheatsheet + 1-Click All-in-One Smart Scan**, **Codex `Documents` & `OneDrive\Documents` Deep Junk Scanner (`SLC019`)** with personal-file & git-dirty protection + **Live 4-Tile Decision Summary Banner**, **19 SARIF Rules (`SLC001–SLC019`)**, and **42 Unique Read-Only Stdio MCP Tools (`SLClean --mcp`)**.
 

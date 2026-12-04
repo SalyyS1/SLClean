@@ -5,6 +5,8 @@
 
 /** id → AppInfo từ backend, thêm `measuring`, `gone`. */
 const apps = new Map();
+const selectedApps = new Set();
+let wingetUpgrades = [];
 let appsScanning = false;
 let appsSort = localStorage.getItem("slclean-apps-sort") || "unused";
 let appsFilter = "all";
@@ -103,7 +105,12 @@ function appRow(a) {
     action = `<button class="btn btn--sm btn--line" data-act="uninstall" ${a.running ? `disabled title="${esc(t("apps.runningTitle"))}"` : ""}>${t("apps.uninstall")}</button>`;
   }
   const sizeTitle = !a.measured && !a.measuring && a.bytes ? t("apps.estimate") : "";
+  const canSelect = isUninstallCandidate(a) && !a.running;
+  const checkHtml = canSelect
+    ? `<label class="app__check"><input type="checkbox" data-app-check="${esc(a.id)}" ${selectedApps.has(a.id) ? "checked" : ""}></label>`
+    : "";
   li.innerHTML = `
+    ${checkHtml}
     <span class="app__avatar" aria-hidden="true">${esc((a.name.trim()[0] || "?").toUpperCase())}</span>
     <div class="app__main">
       <div class="app__title"><span class="app__name">${esc(a.name)}</span>${tags.join("")}</div>
@@ -117,6 +124,11 @@ function appRow(a) {
       ${a.folder_exists ? `<button class="row__open" title="${esc(t("row.open"))}" aria-label="${esc(t("row.open"))}">${REVEAL_SVG}</button>` : ""}
       ${action}
     </span>`;
+  li.querySelector('[data-app-check]')?.addEventListener("change", (ev) => {
+    if (ev.target.checked) selectedApps.add(a.id);
+    else selectedApps.delete(a.id);
+    refreshBatchBar();
+  });
   li.querySelector(".row__open")?.addEventListener("click", () => revealItemInDir(a.install_dir).catch(() => toast(t("toast.openFail"))));
   li.querySelector('[data-act="uninstall"]')?.addEventListener("click", () => uninstallApp(a));
   li.querySelector('[data-act="dead"]')?.addEventListener("click", () => removeDeadApp(a));
@@ -156,6 +168,125 @@ function refreshAppsTotals() {
   bulk.hidden = deadRemovable === 0;
   bulk.textContent = t("apps.removeDeadAll", { n: deadRemovable });
   setTabBadge("apps", dead, true);
+  refreshBatchBar();
+}
+
+function refreshBatchBar() {
+  for (const id of [...selectedApps]) {
+    const a = apps.get(id);
+    if (!a || a.gone || a.running) selectedApps.delete(id);
+  }
+  const bar = $("#apps-bcu-bar");
+  if (!bar) return;
+  bar.hidden = selectedApps.size === 0;
+  const cnt = $("#apps-batch-count");
+  if (cnt) cnt.textContent = t("apps.batchSelected", { n: selectedApps.size });
+}
+
+function renderWingetUpgrades() {
+  const panel = $("#winget-panel");
+  const list = $("#winget-list");
+  if (!panel || !list) return;
+  list.innerHTML = "";
+  if (!wingetUpgrades.length) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  $("#winget-title").textContent = t("apps.wingetFound", { n: wingetUpgrades.length });
+  for (const u of wingetUpgrades) {
+    const li = document.createElement("li");
+    li.className = "winget-row";
+    li.innerHTML = `
+      <div class="winget-row__info">
+        <strong>${esc(u.name)}</strong>
+        <span class="winget-row__ver">${esc(u.id)} : ${esc(u.current_version)} -> ${esc(u.available_version)}</span>
+      </div>
+      <button type="button" class="btn btn--line btn--sm">${esc(t("apps.wingetOne"))}</button>`;
+    const btn = li.querySelector("button");
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      const close = showBusy(t("apps.wingetUpdating", { name: u.name }));
+      try {
+        await invoke("run_winget_upgrade", { pkgId: u.id });
+        close();
+        wingetUpgrades = wingetUpgrades.filter((x) => x.id !== u.id);
+        renderWingetUpgrades();
+        toast(t("apps.wingetUpdatedOne", { name: u.name }));
+      } catch (err) {
+        close();
+        btn.disabled = false;
+        toast(String(err));
+      }
+    });
+    list.appendChild(li);
+  }
+}
+
+async function scanWingetUpgrades() {
+  const btn = $("#btn-winget-scan");
+  if (btn) btn.disabled = true;
+  const close = showBusy(t("apps.wingetScanning"));
+  try {
+    wingetUpgrades = await invoke("scan_winget_upgrades");
+    close();
+    renderWingetUpgrades();
+    if (!wingetUpgrades.length) toast(t("apps.wingetNone"));
+  } catch (err) {
+    close();
+    toast(String(err));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runBatchUninstall() {
+  const ids = [...selectedApps];
+  if (!ids.length) return;
+  const preferQuiet = $("#apps-quiet-mode") ? $("#apps-quiet-mode").checked : true;
+  const r = await ask({
+    title: t("apps.batchConfirmTitle", { n: ids.length }),
+    body: t("apps.batchConfirmBody"),
+    ok: t("apps.batchUninstall"),
+  });
+  if (!r.ok) return;
+  const close = showBusy(t("apps.batchProgress", { n: ids.length }));
+  try {
+    const results = await invoke("batch_uninstall_apps", { ids, preferQuiet });
+    close();
+    let okCount = 0;
+    const leftovers = [];
+    for (const res of results) {
+      if (res.gone) {
+        okCount++;
+        const a = apps.get(res.id);
+        if (a) markAppGone(a);
+        selectedApps.delete(res.id);
+        if (res.leftover_dir) leftovers.push({ id: res.id, dir: res.leftover_dir });
+      }
+    }
+    refreshBatchBar();
+    toast(t("apps.batchDone", { ok: okCount, total: ids.length }));
+    loadDrives();
+    if (leftovers.length) {
+      const sweep = await ask({
+        title: t("apps.batchLeftoverTitle", { n: leftovers.length }),
+        body: t("apps.batchLeftoverBody"),
+        path: leftovers.map((x) => x.dir).join("\n"),
+        ok: t("ask.leftoverOk"),
+      });
+      if (sweep.ok) {
+        await invoke("clean", {
+          items: leftovers.map((x) => ({ id: x.id, paths: [x.dir], keep_root: false })),
+          toTrash: false,
+        });
+        loadDrives();
+      }
+    }
+  } catch (err) {
+    close();
+    toast(String(err));
+  }
 }
 
 function paintAppsProgress() {
@@ -339,6 +470,26 @@ if ($("#btn-apps-export-html")) {
   });
 }
 $("#btn-remove-dead").addEventListener("click", removeAllDead);
+$("#btn-winget-scan")?.addEventListener("click", scanWingetUpgrades);
+$("#btn-winget-hide")?.addEventListener("click", () => { if ($("#winget-panel")) $("#winget-panel").hidden = true; });
+$("#btn-winget-upgrade-all")?.addEventListener("click", async () => {
+  const close = showBusy(t("apps.wingetUpdatingAll"));
+  try {
+    await invoke("run_winget_upgrade", { pkgId: null });
+    close();
+    wingetUpgrades = [];
+    renderWingetUpgrades();
+    toast(t("apps.wingetUpdatedAll"));
+  } catch (err) {
+    close();
+    toast(String(err));
+  }
+});
+$("#btn-apps-batch-uninstall")?.addEventListener("click", runBatchUninstall);
+$("#btn-apps-batch-clear")?.addEventListener("click", () => {
+  selectedApps.clear();
+  renderApps();
+});
 for (const b of document.querySelectorAll("[data-apps-sort]")) {
   b.addEventListener("click", () => { appsSort = b.dataset.appsSort; localStorage.setItem("slclean-apps-sort", appsSort); renderApps(); });
 }

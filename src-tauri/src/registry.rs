@@ -190,6 +190,19 @@ impl Key {
         if rc == ERROR_SUCCESS { Ok(()) } else { Err(rc) }
     }
 
+    pub fn set_dword(&self, name: &str, value: u32) -> Result<(), i32> {
+        let bytes = value.to_le_bytes();
+        let rc = unsafe { RegSetValueExW(self.0, wide(name).as_ptr(), 0, REG_DWORD, bytes.as_ptr(), 4) };
+        if rc == ERROR_SUCCESS { Ok(()) } else { Err(rc) }
+    }
+
+    pub fn set_string(&self, name: &str, value: &str) -> Result<(), i32> {
+        let w = wide(value);
+        let byte_len = (w.len() * 2) as u32;
+        let rc = unsafe { RegSetValueExW(self.0, wide(name).as_ptr(), 0, REG_SZ, w.as_ptr().cast::<u8>(), byte_len) };
+        if rc == ERROR_SUCCESS { Ok(()) } else { Err(rc) }
+    }
+
     /// Xoá một giá trị. Giá trị không tồn tại cũng coi như xong. Khoá phải mở qua `create_writable`.
     pub fn delete_value(&self, name: &str) -> Result<(), i32> {
         const ERROR_FILE_NOT_FOUND: i32 = 2;

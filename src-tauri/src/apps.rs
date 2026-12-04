@@ -42,6 +42,7 @@ pub struct AppInfo {
     /// Xoá mục chết dưới HKLM cần quyền admin.
     pub needs_admin: bool,
     pub msi: bool,
+    pub has_quiet: bool,
 }
 
 /// Lịch sử chạy và tiến trình đang chạy, thu một lần cho cả danh sách.
@@ -185,6 +186,7 @@ fn from_desktop(d: DesktopApp, usage: &Usage, elevated: bool) -> AppInfo {
         folder_exists,
         needs_admin: d.dead && d.hive == Hive::Hklm && !elevated,
         msi: d.msi,
+        has_quiet: d.quiet_uninstall.is_some() || d.msi,
     }
 }
 
@@ -212,6 +214,7 @@ fn from_store(s: StoreApp, usage: &Usage) -> AppInfo {
         folder_exists,
         needs_admin: false,
         msi: false,
+        has_quiet: true,
     }
 }
 
@@ -235,6 +238,11 @@ pub struct ActionOutcome {
 
 /// Gỡ app: chạy trình gỡ của hãng (desktop) hoặc Remove-AppxPackage (Store), rồi kiểm tra lại.
 pub fn uninstall(id: &str) -> Result<ActionOutcome, String> {
+    uninstall_ext(id, false)
+}
+
+/// Uninstall with optional quiet mode (uses QuietUninstallString or MSI /qn when available).
+pub fn uninstall_ext(id: &str, prefer_quiet: bool) -> Result<ActionOutcome, String> {
     if let Some(s) = store_apps::find(id) {
         store_apps::remove(&s.full_name)?;
         let gone = !store_apps::exists(&s.full_name);
@@ -244,10 +252,41 @@ pub fn uninstall(id: &str) -> Result<ActionOutcome, String> {
     if d.dead {
         return Err("uninstaller-missing".into());
     }
-    installed_apps::run_uninstaller(&d)?;
+    installed_apps::run_uninstaller_ext(&d, prefer_quiet)?;
     let gone = !installed_apps::exists(&d);
     let leftover_dir = if gone { d.install_dir.filter(|p| p.is_dir()) } else { None };
     Ok(ActionOutcome { gone, leftover_dir, freed: 0 })
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct BatchUninstallItem {
+    pub id: String,
+    pub ok: bool,
+    pub gone: bool,
+    pub leftover_dir: Option<PathBuf>,
+    pub error: Option<String>,
+}
+
+/// Sequential batch uninstall across multiple selected apps (BCU workflow).
+pub fn batch_uninstall(ids: &[String], prefer_quiet: bool) -> Vec<BatchUninstallItem> {
+    ids.iter()
+        .map(|id| match uninstall_ext(id, prefer_quiet) {
+            Ok(outcome) => BatchUninstallItem {
+                id: id.clone(),
+                ok: true,
+                gone: outcome.gone,
+                leftover_dir: outcome.leftover_dir,
+                error: None,
+            },
+            Err(err) => BatchUninstallItem {
+                id: id.clone(),
+                ok: false,
+                gone: false,
+                leftover_dir: None,
+                error: Some(err),
+            },
+        })
+        .collect()
 }
 
 /// Xoá mục đăng ký chết; `delete_folder` xoá luôn thư mục còn sót (không qua Thùng rác).

@@ -27,7 +27,8 @@ pub mod ledger;
 #[cfg(windows)]
 mod leftovers;
 pub mod mcp;
-mod parallel;
+pub mod memory_and_locks;
+pub mod parallel;
 mod project_roots;
 pub mod projects;
 #[cfg(windows)]
@@ -45,7 +46,9 @@ mod sizer;
 #[cfg(windows)]
 mod startup;
 pub mod startup_audit;
+pub mod system_tweaks;
 pub mod updater;
+pub mod winget_manager;
 #[cfg(windows)]
 mod store_apps;
 #[cfg(windows)]
@@ -397,8 +400,94 @@ async fn scan_apps(app: AppHandle, state: State<'_, ScanState>) -> Result<Vec<ap
 
 /// Gỡ một app qua trình gỡ của hãng hoặc Store, chờ xong, báo mục còn không và thư mục còn sót.
 #[tauri::command]
-async fn uninstall_app(id: String) -> Result<apps::ActionOutcome, String> {
-    tauri::async_runtime::spawn_blocking(move || apps::uninstall(&id)).await.map_err(|e| e.to_string())?
+async fn uninstall_app(id: String, prefer_quiet: Option<bool>) -> Result<apps::ActionOutcome, String> {
+    let quiet = prefer_quiet.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || apps::uninstall_ext(&id, quiet)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn batch_uninstall_apps(ids: Vec<String>, prefer_quiet: Option<bool>) -> Result<Vec<apps::BatchUninstallItem>, String> {
+    let quiet = prefer_quiet.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || apps::batch_uninstall(&ids, quiet))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn scan_winget_upgrades() -> Result<Vec<winget_manager::WingetUpgrade>, String> {
+    tauri::async_runtime::spawn_blocking(winget_manager::scan_upgrades)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn run_winget_upgrade(pkg_id: Option<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || winget_manager::upgrade_package(pkg_id.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn memory_stats() -> memory_and_locks::MemoryStats {
+    memory_and_locks::query_memory_stats()
+}
+
+#[tauri::command]
+async fn reduce_memory(purge_standby: Option<bool>) -> Result<memory_and_locks::MemoryTrimResult, String> {
+    let standby = purge_standby.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || memory_and_locks::reduce_memory(standby))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn list_top_processes(limit: Option<usize>) -> Result<Vec<memory_and_locks::ProcessEntry>, String> {
+    let cap = limit.unwrap_or(20);
+    tauri::async_runtime::spawn_blocking(move || memory_and_locks::list_top_processes(cap))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn terminate_process(pid: u32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || memory_and_locks::terminate_user_process(pid))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn find_locking_processes(path: PathBuf) -> Result<Vec<memory_and_locks::LockingProcess>, String> {
+    tauri::async_runtime::spawn_blocking(move || memory_and_locks::find_locking_processes(&path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn pick_file_path(app: AppHandle, title: String) -> Result<Option<PathBuf>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_title(title).blocking_pick_file().and_then(|f| f.into_path().ok())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_system_tweaks() -> Vec<system_tweaks::SystemTweak> {
+    system_tweaks::list_tweaks()
+}
+
+#[tauri::command]
+async fn set_system_tweak(id: String, enabled: bool) -> Result<system_tweaks::SystemTweak, String> {
+    tauri::async_runtime::spawn_blocking(move || system_tweaks::set_tweak(&id, enabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn run_maintenance_action(action: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || system_tweaks::run_maintenance_action(&action))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Xoá mục đăng ký chết (trình gỡ đã mất), tuỳ chọn xoá luôn thư mục còn sót.
@@ -652,7 +741,19 @@ pub fn run() {
             render_startup_audit_html_text,
             check_for_updates,
             open_update_url,
-            install_update
+            install_update,
+            batch_uninstall_apps,
+            scan_winget_upgrades,
+            run_winget_upgrade,
+            memory_stats,
+            reduce_memory,
+            list_top_processes,
+            terminate_process,
+            find_locking_processes,
+            pick_file_path,
+            list_system_tweaks,
+            set_system_tweak,
+            run_maintenance_action
         ])
         .run(tauri::generate_context!())
         .expect("không khởi động được SLClean");

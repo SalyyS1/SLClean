@@ -60,6 +60,9 @@ pub enum CliCommand {
     Ledger {
         out: Option<PathBuf>,
     },
+    MemoryStatus {
+        out: Option<PathBuf>,
+    },
     Doctor {
         report_html: Option<PathBuf>,
         sarif: Option<PathBuf>,
@@ -242,6 +245,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliCommand>, String> {
             "--check-settings" => mode = Some("check-settings"),
             "--plan-cleanup" => mode = Some("plan-cleanup"),
             "--ledger" => mode = Some("ledger"),
+            "--memory-status" => mode = Some("memory-status"),
             "--doctor" => mode = Some("doctor"),
             "--mcp" => return Ok(Some(CliCommand::Mcp)),
             "--clean-safe" => mode = Some("clean-safe"),
@@ -407,6 +411,7 @@ pub fn parse_args(args: &[String]) -> Result<Option<CliCommand>, String> {
             out,
         })),
         Some("ledger") => Ok(Some(CliCommand::Ledger { out })),
+        Some("memory-status") => Ok(Some(CliCommand::MemoryStatus { out })),
         Some("doctor") => Ok(Some(CliCommand::Doctor {
             report_html,
             sarif: sarif_out,
@@ -1025,6 +1030,17 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
                 );
                 return Ok(EXIT_BUDGET_EXCEEDED);
             }
+            Ok(0)
+        }
+        CliCommand::MemoryStatus { out } => {
+            let payload = serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "memory": crate::memory_and_locks::query_memory_stats(),
+                "top_processes": crate::memory_and_locks::list_top_processes(10),
+                "tweaks": crate::system_tweaks::list_tweaks(),
+            });
+            let json = serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?;
+            emit_output(&json, out.as_ref())?;
             Ok(0)
         }
         CliCommand::CleanSafe {

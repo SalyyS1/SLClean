@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="css/storage-history.css">
   <link rel="stylesheet" href="css/dialog-and-toast.css">
   <link rel="stylesheet" href="css/settings-dialog.css">
+  <link rel="stylesheet" href="css/optimize-tab.css">
 </head>
 <body>
 <canvas id="rem-ambient-canvas" aria-hidden="true"></canvas>
@@ -37,7 +38,7 @@
         <circle cx="16" cy="16" r="3" fill="#09131e"/>
       </svg>
     </div>
-    <h1 class="rail__title">SLClean <small style="font-size:10px;font-weight:600;opacity:.75;-webkit-text-fill-color:var(--dust)">v0.63.0</small></h1>
+    <h1 class="rail__title">SLClean <small style="font-size:10px;font-weight:600;opacity:.75;-webkit-text-fill-color:var(--dust)">v0.70.0</small></h1>
     <button class="rail__lang" id="btn-lang" title="Tiếng Việt / English">EN</button>
     <p class="rail__tag" data-i18n="app.tagline">Dọn cache, rác AI/Codex &amp; tối ưu ổ đĩa</p>
   </header>
@@ -51,6 +52,17 @@
     <ul class="drives__list" id="drives"></ul>
     <p class="budget-alert" id="rail-health-pill" role="button" tabindex="0" hidden style="font-family:var(--font-mono);font-size:12px;margin-top:6px;cursor:pointer" title="Click to export Workstation Drive Health Digest (HTML)"></p>
     <p class="budget-alert" id="budget-alert" hidden></p>
+    <div class="ram-pill" id="rail-ram-pill" hidden>
+      <div class="ram-pill__head">
+        <span>RAM</span>
+        <strong id="rail-ram-pct">0%</strong>
+      </div>
+      <div class="ram-pill__bar"><span class="ram-pill__fill" id="rail-ram-fill"></span></div>
+      <div class="ram-pill__foot">
+        <span id="rail-ram-used">0 B</span>
+        <button type="button" class="ram-pill__btn" id="btn-rail-ram-trim" data-i18n="opt.trimShort">Dọn RAM</button>
+      </div>
+    </div>
   </section>
 
   <section class="tally" aria-live="polite">
@@ -123,6 +135,10 @@
       <button class="tab" role="tab" data-tab="history" aria-selected="false">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 4v4l2.5 1.5"/><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"/><path d="M2 3v2.5h2.5"/></svg>
         <span data-i18n="tab.history">Nhật ký</span><b class="tab__badge" id="badge-history" hidden></b>
+      </button>
+      <button class="tab" role="tab" data-tab="optimize" aria-selected="false">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 11.5a6 6 0 1 1 11 0"/><path d="M8 8.5 11 5.5"/><circle cx="8" cy="8.5" r="1.2"/></svg>
+        <span data-i18n="tab.optimize">Tối ưu</span><b class="tab__badge" id="badge-optimize" hidden></b>
       </button>
     </div>
     <button type="button" class="topbar__cmd" id="btn-cmd-open" title="Bảng lệnh nhanh (Ctrl+K)">
@@ -348,6 +364,7 @@
         <div class="scanbar" id="apps-scanbar" hidden><span class="scanbar__fill" id="apps-scanbar-fill"></span></div>
       </div>
       <div class="board__tools">
+        <button class="btn btn--amber" id="btn-winget-scan" data-i18n="apps.wingetScan">Kiểm tra cập nhật (Winget)</button>
         <button class="btn btn--ghost" id="btn-apps-export-html" title="Export Installed &amp; Unused Apps HTML Audit Report">Export Apps HTML</button>
         <button class="btn btn--amber" id="btn-remove-dead" hidden></button>
         <button class="btn btn--line" id="btn-apps-scan" data-i18n="board.rescan">Quét lại</button>
@@ -377,6 +394,26 @@
     </div>
 
     <div class="board__scroll" id="apps-board">
+      <section class="winget-panel" id="winget-panel" hidden>
+        <div class="winget-panel__head">
+          <strong id="winget-title" data-i18n="apps.wingetTitle">Bản cập nhật phần mềm (Winget)</strong>
+          <div class="opt-actions">
+            <button type="button" class="btn btn--amber btn--sm" id="btn-winget-upgrade-all" data-i18n="apps.wingetUpgradeAll">Cập nhật tất cả</button>
+            <button type="button" class="btn btn--ghost btn--sm" id="btn-winget-hide" data-i18n="progress.close">Đóng</button>
+          </div>
+        </div>
+        <ol class="winget-list" id="winget-list"></ol>
+      </section>
+      <div class="apps-bcu-bar" id="apps-bcu-bar" hidden>
+        <strong id="apps-batch-count">0</strong>
+        <label class="mode">
+          <input type="checkbox" id="apps-quiet-mode" checked>
+          <span class="mode__box" aria-hidden="true"></span>
+          <span class="mode__text" data-i18n="apps.quietMode">Ưu tiên gỡ im lặng (QuietUninstall / MSI)</span>
+        </label>
+        <button type="button" class="btn btn--ember btn--sm" id="btn-apps-batch-uninstall" data-i18n="apps.batchUninstall">Gỡ hàng loạt</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="btn-apps-batch-clear" data-i18n="pick.none">Bỏ chọn</button>
+      </div>
       <ol class="apps" id="apps-list"></ol>
       <p class="group__empty" id="apps-empty" hidden></p>
       <p class="board__note" data-i18n="apps.note"></p>
@@ -633,6 +670,91 @@
       <p class="board__note" data-i18n="hist.note"></p>
     </div>
   </section>
+
+  <!-- ===== Tab Tối ưu: RAM Reducer, Tinh chỉnh Windows, Tiến trình & Khóa file ===== -->
+  <section class="pane" id="pane-optimize" role="tabpanel" hidden>
+    <header class="board__head">
+      <div class="hero">
+        <p class="hero__eyebrow" data-i18n="opt.eyebrow">Tối ưu hệ thống &amp; Bộ nhớ</p>
+        <p class="hero__value mono" id="opt-hero">--</p>
+        <p class="hero__sub" id="opt-sub" data-i18n="opt.subIdle">Giải phóng RAM, bật tinh chỉnh Windows 11 an toàn có thể hoàn tác, và tìm tiến trình đang khóa file.</p>
+      </div>
+      <div class="board__tools">
+        <button type="button" class="btn btn--amber" id="btn-reduce-ram" data-i18n="opt.reduceRam">Giải phóng RAM ngay</button>
+        <button type="button" class="btn btn--line" id="btn-tweak-recommended" data-i18n="opt.applyRecommended">Bật bộ tối ưu khuyên dùng</button>
+        <button type="button" class="btn btn--ghost" id="btn-opt-refresh" data-i18n="board.rescan">Quét lại</button>
+      </div>
+    </header>
+
+    <div class="viewbar">
+      <div class="quick" role="group">
+        <button type="button" class="quick__btn is-active" data-tweak-cat="all" data-i18n="filter.all">Tất cả</button>
+        <button type="button" class="quick__btn" data-tweak-cat="shell" data-i18n="opt.catShell">Giao diện &amp; Explorer</button>
+        <button type="button" class="quick__btn" data-tweak-cat="privacy" data-i18n="opt.catPrivacy">Quyền riêng tư &amp; Tắt quảng cáo</button>
+        <button type="button" class="quick__btn" data-tweak-cat="performance" data-i18n="opt.catPerf">Hiệu năng &amp; Game</button>
+      </div>
+      <div class="opt-actions">
+        <button type="button" class="btn btn--ghost btn--sm" id="btn-maint-dns" data-i18n="opt.flushDns">Xóa cache DNS</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="btn-maint-explorer" data-i18n="opt.restartExplorer">Khởi động lại Explorer</button>
+        <button type="button" class="btn btn--ghost btn--sm" id="btn-maint-power" data-i18n="opt.highPerf">Nguồn hiệu năng cao</button>
+      </div>
+    </div>
+
+    <div class="board__scroll" id="opt-board">
+      <div class="opt-grid">
+        <section class="opt-card">
+          <div class="opt-card__head">
+            <h3 class="opt-card__title" data-i18n="opt.ramTitle">Bộ nhớ RAM thời gian thực (Mem Reduct)</h3>
+          </div>
+          <div class="opt-meter"><span class="opt-meter__fill" id="opt-ram-fill"></span></div>
+          <div class="opt-stats-row">
+            <span id="opt-ram-used">--</span>
+            <span id="opt-ram-avail">--</span>
+            <span id="opt-ram-total">--</span>
+          </div>
+          <label class="mode">
+            <input type="checkbox" id="opt-purge-standby" checked>
+            <span class="mode__box" aria-hidden="true"></span>
+            <span class="mode__text" data-i18n="opt.purgeStandby">Dọn luôn bộ nhớ đệm Standby List (hiệu quả cao nhất khi chạy quyền admin)</span>
+          </label>
+        </section>
+
+        <section class="opt-card">
+          <div class="opt-card__head">
+            <h3 class="opt-card__title" data-i18n="opt.lockTitle">Kiểm tra tiến trình đang khóa file</h3>
+          </div>
+          <p class="opt-card__sub" data-i18n="opt.lockSub">Khi Windows báo file đang được sử dụng và không cho xóa, chọn file để xem chính xác tiến trình nào đang giữ khóa.</p>
+          <div class="lock-bar">
+            <input type="text" id="opt-lock-path" data-i18n-placeholder="opt.lockPlaceholder" placeholder="Dán đường dẫn file hoặc bấm Chọn file...">
+            <button type="button" class="btn btn--line btn--sm" id="btn-lock-pick" data-i18n="opt.lockPick">Chọn file</button>
+            <button type="button" class="btn btn--amber btn--sm" id="btn-lock-check" data-i18n="opt.lockCheck">Kiểm tra</button>
+          </div>
+          <div id="opt-lock-results"></div>
+        </section>
+      </div>
+
+      <h3 class="opt-card__title" style="margin:6px 0 10px" data-i18n="opt.tweaksHeading">Tinh chỉnh hệ thống Windows (Bật/tắt hoàn tác an toàn)</h3>
+      <ul class="tweak-list" id="opt-tweaks-list"></ul>
+
+      <section class="opt-card">
+        <div class="opt-card__head">
+          <h3 class="opt-card__title" data-i18n="opt.procHeading">Tiến trình tiêu thụ RAM cao nhất</h3>
+        </div>
+        <table class="proc-table">
+          <thead>
+            <tr>
+              <th data-i18n="opt.colProcess">Tiến trình</th>
+              <th>PID</th>
+              <th>RAM</th>
+              <th>CPU</th>
+              <th data-i18n="opt.colAction">Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="opt-proc-body"></tbody>
+        </table>
+      </section>
+    </div>
+  </section>
 </main>
 
 <!-- Xác nhận trước khi xoá -->
@@ -799,6 +921,7 @@
 <script src="js/duplicates-tab.js" defer></script>
 <script src="js/startup-tab.js" defer></script>
 <script src="js/history-tab.js" defer></script>
+<script src="js/optimize-tab.js" defer></script>
 <script src="js/slclean-app.js" defer></script>
 </body>
 </html>

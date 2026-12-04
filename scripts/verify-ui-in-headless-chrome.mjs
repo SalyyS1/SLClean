@@ -6,6 +6,7 @@ import { chromium } from "playwright-core";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { mkdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const indexUrl = pathToFileURL(path.join(here, "..", "ui", "index.html")).href;
@@ -166,7 +167,13 @@ FAKE.history = [
   },
 ];
 
-const browser = await chromium.launch({ executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe", headless: true });
+const chromeCandidates = [
+  process.env.CHROME_BIN,
+  "/root/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+].filter(Boolean);
+const executablePath = chromeCandidates.find((p) => existsSync(p));
+const browser = await chromium.launch({ executablePath, headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
@@ -309,6 +316,26 @@ await page.addInitScript((fake) => {
             if (!from || !to) throw "snapshot-missing";
             return fakeDiff(from, to);
           }
+          case "list_clean_ledger": return { runs: [] };
+          case "clean_ledger_summary": return { total_runs: 0, total_freed_bytes: 0, trash_runs: 0, permanent_runs: 0 };
+          case "check_for_updates": return { current_version: "0.70.0", latest_version: "0.70.0", has_update: false, release_url: "", installer_url: null, published_at: "" };
+          case "memory_stats": return { total_phys_bytes: 16 * 1024 ** 3, avail_phys_bytes: 5.2 * 1024 ** 3, used_phys_bytes: 10.8 * 1024 ** 3, used_pct: 67.5, commit_total_bytes: 12 * 1024 ** 3, commit_limit_bytes: 20 * 1024 ** 3 };
+          case "reduce_memory": return { before_used_bytes: 10.8 * 1024 ** 3, after_used_bytes: 8.9 * 1024 ** 3, freed_bytes: 1.9 * 1024 ** 3, trimmed_processes: 42, standby_purged: !!args?.purgeStandby, elevated: false };
+          case "list_system_tweaks": return [
+            { id: "win11_classic_context_menu", category: "shell", title: { vi: "Menu chuột phải đầy đủ trên Windows 11", en: "Classic full right-click menu on Windows 11" }, note: { vi: "Hiện trực tiếp toàn bộ mục chuột phải.", en: "Show full context menu." }, needs_admin: false, recommended: true, enabled: false },
+            { id: "disable_bing_start_search", category: "privacy", title: { vi: "Tắt tìm kiếm Bing Web trong Start Menu", en: "Disable Bing web results in Start Menu" }, note: { vi: "Start Menu chỉ tìm cục bộ.", en: "Local search only." }, needs_admin: false, recommended: true, enabled: true },
+          ];
+          case "set_system_tweak": return { id: args.id, category: "shell", title: { vi: args.id, en: args.id }, note: { vi: "", en: "" }, needs_admin: false, recommended: true, enabled: !!args.enabled };
+          case "run_maintenance_action": return "ok";
+          case "list_top_processes": return [
+            { pid: 4321, name: "chrome.exe", exe_path: "C:\\Program Files\\Google\\Chrome\\chrome.exe", memory_bytes: 1.4 * 1024 ** 3, cpu_pct: 3.2, protected_system: false },
+            { pid: 4, name: "System", exe_path: "", memory_bytes: 0.2 * 1024 ** 3, cpu_pct: 0.4, protected_system: true },
+          ];
+          case "find_locking_processes": return [{ pid: 4321, name: "Google Chrome", app_type: "main-window", restartable: true }];
+          case "terminate_process": return null;
+          case "scan_winget_upgrades": return [{ name: "Git", id: "Git.Git", current_version: "2.45.2", available_version: "2.47.1", source: "winget" }];
+          case "run_winget_upgrade": return "ok";
+          case "batch_uninstall_apps": return (args.ids || []).map((id) => ({ id, ok: true, gone: true, leftover_dir: null, error: null }));
           case "list_clean_ledger": return { runs: [{ run_id: "run-demo-1", timestamp: NOW - 3600, to_trash: true, elevated: false, source: "gui", total_freed: 1.45 * GB, total_removed: 420, total_skipped: 0, recoverable_via_trash: true, items: [{ id: "npm-cache", paths: ["C:\\Users\\Salyyy\\AppData\\Local\\npm-cache"], freed: 0.55 * GB, removed: 120, skipped: 0 }] }] };
           case "clean_ledger_summary": return { total_runs: 1, lifetime_freed_bytes: 1.45 * GB, lifetime_removed_entries: 420, trash_runs: 1, permanent_runs: 0, last_run_timestamp: NOW - 3600, last_run_freed_bytes: 1.45 * GB };
           case "scan_projects": return { stale_threshold_days: 30, project_count: 3, stale_project_count: 1, total_reclaimable_bytes: 7.79 * GB, stale_reclaimable_bytes: 0.61 * GB, projects: fake.artifacts.map((a, idx) => ({ project: a.project, name: a.project.split("\\").pop(), is_git_repo: true, total_bytes: a.bytes, total_files: a.files, last_activity_epoch: Math.floor(a.modified), inactive_days: idx === 1 ? 40 : 2, stale: idx === 1, artifacts: [{ path: a.path, kind: a.kind, tool: a.tool, bytes: a.bytes, files: a.files }] })) };
@@ -635,11 +662,25 @@ const histRowsEn = await page.evaluate(() => [...document.querySelectorAll("#his
 await page.click("#btn-lang");
 await page.waitForTimeout(120);
 
+// Tab Tối ưu: RAM Reducer, System Tweaks, Process & File-Lock Inspector.
+await page.click('[data-tab="optimize"]');
+await page.waitForFunction(() => document.querySelectorAll("#opt-tweaks-list .tweak-item").length >= 2, null, { timeout: 10000 });
+const optHero = await page.locator("#opt-hero").textContent();
+await page.click("#btn-reduce-ram");
+await page.waitForTimeout(150);
+const optRamToast = await page.locator("#toast").textContent();
+await page.locator('#opt-tweaks-list .tweak-item[data-tweak-id="win11_classic_context_menu"] .switch__track').click();
+await page.waitForTimeout(150);
+const optTweakOn = await page.locator('#opt-tweaks-list .tweak-item[data-tweak-id="win11_classic_context_menu"]').evaluate((el) => el.classList.contains("is-on"));
+const optProcCount = await page.locator("#opt-proc-body tr").count();
+await page.screenshot({ path: path.join(shots, "slclean-optimize.png") });
+
 console.log(JSON.stringify({ fonts, rowsCount, heroBytes, tallyAfterScan, measuringLeft, searchRows, groupCounts, enTexts, langSaved, chipCount, savedRoots, toastText, tallyRebuild, gainD, confirmTitle, doneText, nowText, goneRows, tallyAfterClean, quickTitle, overflow,
   appsHero, appsSub, appsOrder, appsBadge, appsLastUsed, neverRows, componentRows, deadRows, deadLocked, askDeadTitle, askDeadOptionHidden, toastDead, appsBadgeAfter, askUninstallTitle, askLeftoverTitle, askLeftoverPath, toastLeftover, blockbenchGone, paintUninstallDisabled, appsSearchRows,
   leftHero, leftBadge, leftRows, tallyLeftover, cleanBadge, leftoverConfirmTitle, leftoverDoneText, leftoverGoneRows, leftPackagesRows, leftRowsAfterRescan, tabStored,
   bigHero, bigSub, bigBadge, bigRows, tallyBig, cleanBadgeBig, foundAfterBig, mapTop, mapLevel2, mapCrumbs, mapBackAtTop, bigRowsAtGb, thresholdSaved,
   dupHero, dupSub, dupBadge, dupPreChecked, dupGroupsShown, dupTallyOne, dupToastOne, dupWarn, dupAllCheckedClass, dupCollapsedHidden, dupAt100, dupMinSaved,
   startHero, startSub, startBadge, startRows, steamAfter, startHeroAfterOff, toastOff, adminToast, adminStillOn, brokenRows, askStartTitle, startupAfterRemove, startBadgeAfter, staleRows, staleAfterOff,
-  snapsRecorded, histHero, histSub, histDrives, histRows, histGrew, histNew, histHint, histRowsEn, errors }, null, 2));
+  snapsRecorded, histHero, histSub, histDrives, histRows, histGrew, histNew, histHint, histRowsEn, optHero, optRamToast, optTweakOn, optProcCount, errors }, null, 2));
 await browser.close();
+if (errors.length) process.exit(1);
