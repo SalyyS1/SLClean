@@ -17,6 +17,14 @@ Grab the latest build from [GitHub Releases](https://github.com/SalyyS1/SLClean/
 
 *Note: Release binaries are currently unsigned, so Windows SmartScreen will prompt on first launch. Click **More info -> Run anyway** after verifying the release source or `SHA256SUMS.txt`.*
 
+### Live Product Showcase (Recorded & Edited with [SLScreen](https://github.com/SalyyS1/SLScreen))
+
+![SLClean v0.71 Live Product Showcase](docs/slclean-showcase.webp)
+
+![SLClean v0.71 Bento Feature Overview](docs/slclean-bento-card.png)
+
+> Full HD 60 FPS video with audio: [16:9 Showcase MP4](https://github.com/SalyyS1/SLScreen/releases/download/v2.1.1/SLClean-Product-Showcase-16x9-1080p60.mp4) | [9:16 Mobile Reel MP4](https://github.com/SalyyS1/SLScreen/releases/download/v2.1.1/SLClean-Product-Reel-9x16-1080x1920-60fps.mp4)
+
 ![SLClean Clean tab in English](scripts/shots/slclean-real-en.png)
 
 ## Eight Integrated Tabs
