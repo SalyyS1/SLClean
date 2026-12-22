@@ -4,6 +4,7 @@
 //! nhiều thư mục (profile trình duyệt gom Cache, Code Cache, GPUCache…).
 
 use crate::disk_entries::file_facts;
+use crate::project_roots::is_under;
 use crate::remove_tree::{remove_trees, Guard};
 use crate::sizer::{cutoff, path_key};
 use serde::{Deserialize, Serialize};
@@ -286,8 +287,14 @@ fn move_to_trash(targets: &[PathBuf], res: &mut CleanResult) {
     }
 }
 
-/// Dọn một mục. `error` là mã ngắn để UI dịch: "protected", "missing", "skipped", "trash: …".
+/// Dọn một mục. `error` là mã ngắn để UI dịch: "protected", "excluded", "missing", "skipped",
+/// "trash: …". Mọi đường xoá đều qua đây, nên danh sách "thư mục không đụng tới" được đọc lại tại
+/// chỗ này: người dùng có thể vừa thêm vào sau lần quét, và nhiều nơi gọi không biết tới nó.
 pub fn clean_one(item: &CleanItem, to_trash: bool) -> CleanResult {
+    clean_leaving(item, &crate::settings::load_offline().excluded_roots, to_trash)
+}
+
+fn clean_leaving(item: &CleanItem, left_alone: &[PathBuf], to_trash: bool) -> CleanResult {
     let mut res = CleanResult { id: item.id.clone(), freed: 0, removed: 0, skipped: 0, kept: 0, error: None };
     if item.paths.iter().any(|p| is_protected(p)) {
         res.error = Some("protected".into());
@@ -297,8 +304,15 @@ pub fn clean_one(item: &CleanItem, to_trash: bool) -> CleanResult {
         res.error = Some("missing".into());
         return res;
     }
-    let guard = guard_of(item);
-    for p in &item.paths {
+    let (refused, paths): (Vec<&PathBuf>, Vec<&PathBuf>) = item.paths.iter().partition(|p| left_alone.iter().any(|ex| is_under(p, ex)));
+    res.kept += refused.len() as u64;
+    if paths.is_empty() {
+        res.error = Some("excluded".into());
+        return res;
+    }
+    let mut guard = guard_of(item);
+    guard.excludes.extend(left_alone.iter().filter(|ex| paths.iter().any(|p| is_under(ex, p))).map(|ex| path_key(ex)));
+    for p in paths {
         clean_path(p, item.keep_root, &guard, to_trash, &mut res);
     }
     if res.skipped > 0 && res.error.is_none() {
@@ -355,6 +369,29 @@ mod tests {
         assert_eq!(res.freed, before, "{res:?}");
         assert!(res.freed >= B, "{res:?}");
         assert!(!root.exists());
+    }
+
+    #[test]
+    fn folders_the_user_set_aside_survive_every_request() {
+        for to_trash in [false, true] {
+            let root = make_tree("left-alone");
+            // Chính thư mục được yêu cầu, hoặc thư mục cha của nó, nằm trong danh sách.
+            for ex in [root.clone(), root.parent().unwrap().to_path_buf()] {
+                let res = clean_leaving(&item(vec![root.clone()], false), &[ex], to_trash);
+                assert_eq!(res.error.as_deref(), Some("excluded"), "{res:?}");
+                assert_eq!((res.removed, res.freed), (0, 0), "{res:?}");
+            }
+            assert!(root.join("a.txt").exists() && root.join("sub/b.bin").exists());
+            fs::remove_dir_all(&root).unwrap();
+        }
+        // Chỉ một phần bên trong được giữ: phần còn lại vẫn dọn.
+        let root = make_tree("left-alone-inside");
+        let res = clean_leaving(&item(vec![root.clone()], false), &[root.join("sub/deep")], false);
+        assert!(root.join("sub/deep/c").exists(), "{res:?}");
+        assert!(!root.join("a.txt").exists() && !root.join("sub/b.bin").exists(), "{res:?}");
+        // Tên giống phần đầu không phải là nằm bên trong.
+        let res = clean_leaving(&item(vec![root.clone()], false), &[PathBuf::from(format!("{}-x", root.display()))], false);
+        assert!(res.error.is_none() && !root.exists(), "{res:?}");
     }
 
     #[test]

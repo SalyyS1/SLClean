@@ -51,7 +51,8 @@ async function removeSessions(list) {
   const gone = new Set(results.filter((r) => !r.error).map((r) => r.id));
   data.report.sessions = data.report.sessions.filter((s) => !gone.has(s.id));
   gone.forEach((id) => picked.delete(id));
-  toast(t(answer.toTrash ? "del.trashed" : "del.done", { size: size(results.reduce((s, r) => s + r.freed, 0)) }));
+  const excluded = results.filter((r) => r.error === "excluded").length;
+  toast(excluded ? t("del.excluded", { n: excluded }) : t(answer.toTrash ? "del.trashed" : "del.done", { size: size(results.reduce((s, r) => s + r.freed, 0)) }));
   paint();
 }
 

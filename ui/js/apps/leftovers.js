@@ -6,7 +6,7 @@ import { language, pick, t } from "../i18n.js";
 import { removeItems } from "../remove-items.js";
 import { attempt, button, card, check, chevron, empty, link, progress, row, section, tag } from "../ui.js";
 
-const data = { running: false, loaded: false, list: [] };
+const data = { running: false, roots: -1, list: [] };
 const picked = new Set();
 const open = new Set();
 let detail = null;
@@ -30,7 +30,7 @@ on("leftover-size", (s) => {
 });
 
 async function load() {
-  Object.assign(data, { running: true, loaded: true, list: [] });
+  Object.assign(data, { running: true, roots: env.rootsVersion, list: [] });
   picked.clear();
   paint();
   await Promise.all([
@@ -82,5 +82,5 @@ export function leftovers(page) {
     else page.bar();
   };
   paint();
-  if (!data.loaded) load();
+  if (data.roots !== env.rootsVersion && !data.running) load();
 }

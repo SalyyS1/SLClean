@@ -18,8 +18,10 @@ export async function removeItems(items) {
   if (!answer) return new Set();
   const requests = items.map((i) => ({ id: i.id, paths: [i.path], keep_root: false }));
   const results = (await attempt(call("clean", { items: requests, toTrash: answer.toTrash }))) ?? [];
-  const failed = results.filter((r) => r.skipped > 0 || r.error);
+  const excluded = results.filter((r) => r.error === "excluded").length;
+  const failed = results.filter((r) => r.skipped > 0 || (r.error && r.error !== "excluded"));
   const freed = size(results.reduce((s, r) => s + r.freed, 0));
-  toast(failed.length ? t("del.partial", { size: freed, n: failed.length }) : t(answer.toTrash ? "del.trashed" : "del.done", { size: freed }));
+  if (excluded) toast(t("del.excluded", { n: excluded }));
+  else toast(failed.length ? t("del.partial", { size: freed, n: failed.length }) : t(answer.toTrash ? "del.trashed" : "del.done", { size: freed }));
   return new Set(results.filter((r) => !r.error || r.error === "missing").map((r) => r.id));
 }
