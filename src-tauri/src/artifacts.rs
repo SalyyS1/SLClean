@@ -80,7 +80,6 @@ fn classify(name: &str, parent: &Path, path: &Path) -> Option<&'static str> {
         "bin" | "obj" if has_ext(parent, "csproj") || has_ext(parent, "sln") || has_ext(parent, "fsproj") => Some(".NET"),
         ".venv" | "venv" | "env" if path.join("pyvenv.cfg").is_file() => Some("Python venv"),
         "Library" | "Temp" if parent.join("Assets").is_dir() && parent.join("ProjectSettings").is_dir() => Some("Unity"),
-        "run" if has_any(parent, &["build.gradle.kts", "build.gradle"]) && path.join("eula.txt").exists() => Some("Minecraft test server (run-paper)"),
         ".terraform" if has_ext(parent, "tf") => Some("Terraform"),
         ".zig-cache" | "zig-cache" | "zig-out" if has_any(parent, &["build.zig"]) => Some("Zig"),
         n if n.starts_with("cmake-build-") && has_any(parent, &["CMakeLists.txt"]) => Some("CMake (CLion)"),
@@ -91,7 +90,7 @@ fn classify(name: &str, parent: &Path, path: &Path) -> Option<&'static str> {
 fn is_artifact_name(name: &str) -> bool {
     name == "node_modules"
         || ALWAYS.iter().any(|(n, _)| *n == name)
-        || matches!(name, "target" | "build" | "out" | "dist" | "bin" | "obj" | ".venv" | "venv" | "env" | "run" | "Library" | "Temp" | ".terraform" | ".zig-cache" | "zig-cache" | "zig-out")
+        || matches!(name, "target" | "build" | "out" | "dist" | "bin" | "obj" | ".venv" | "venv" | "env" | "Library" | "Temp" | ".terraform" | ".zig-cache" | "zig-cache" | "zig-out")
         || name.starts_with("cmake-build-")
 }
 
@@ -147,7 +146,8 @@ pub fn find_artifacts(plan: &ScanPlan, cancel: &Arc<AtomicBool>, on_found: impl 
         match job {
             Job::Look(dir, depth) => look(&dir, depth, &excluded, more),
             Job::Measure(c) => {
-                let rules = Rules { check_links: links_to_a_store(&c.name, &c.path), ..Rules::default() };
+                let inside: Vec<PathBuf> = plan.excluded.iter().filter(|ex| crate::project_roots::is_under(ex, &c.path)).cloned().collect();
+                let rules = Rules { excludes: &inside, check_links: links_to_a_store(&c.name, &c.path), ..Rules::default() };
                 let stats = measure(&c.path, &rules, cancel, |_| {});
                 // Bị huỷ giữa chừng thì con số chỉ là một phần, không nêu.
                 if cancel.load(Ordering::Relaxed) {
@@ -206,6 +206,18 @@ fn look(dir: &Path, depth: usize, excluded: &HashSet<String>, more: &mut Vec<Job
 mod tests {
     use super::*;
     use std::fs;
+
+    /// `run` của plugin Minecraft chứa thế giới, dữ liệu người chơi và cấu hình: build lại không có.
+    #[test]
+    fn a_minecraft_test_server_is_not_build_output() {
+        let base = std::env::temp_dir().join(format!("slclean-run-server-{}", std::process::id()));
+        fs::create_dir_all(base.join("run/world")).unwrap();
+        fs::write(base.join("build.gradle.kts"), "").unwrap();
+        fs::write(base.join("run/eula.txt"), "eula=true").unwrap();
+        assert!(!is_artifact_name("run"));
+        assert_eq!(classify("run", &base, &base.join("run")), None);
+        fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn program_files_of_installed_editors_are_not_artifacts() {

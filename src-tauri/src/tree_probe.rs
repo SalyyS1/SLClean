@@ -18,6 +18,8 @@ pub const PROBE_BUDGET: usize = 4000;
 pub struct Probe {
     /// Có file .exe ở bất kỳ cấp nào đã soi.
     pub has_exe: bool,
+    /// Có file hay thư mục trông như màn chơi đã lưu.
+    pub has_saves: bool,
     /// Lần ghi mới nhất (giây epoch) của chính thư mục và mọi mục đã đọc bên trong.
     pub newest: u64,
     /// Chạm trần `PROBE_BUDGET` hoặc có thư mục không đọc được: kết quả chưa trọn.
@@ -26,6 +28,12 @@ pub struct Probe {
 
 fn epoch(t: std::io::Result<SystemTime>) -> u64 {
     t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// `Saves`, `SaveGames`, `autosave_1.dat`, `slot1.sav`, `wgs` (kho save của game Xbox).
+fn looks_like_save(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    n.contains("save") || n.ends_with(".sav") || n == "wgs"
 }
 
 /// Soi `dir` theo chiều rộng tới `PROBE_DEPTH` cấp, không đi theo junction/symlink.
@@ -48,6 +56,7 @@ pub fn probe(dir: &Path) -> Probe {
             if ft.is_symlink() {
                 continue;
             }
+            out.has_saves |= looks_like_save(&entry.file_name().to_string_lossy());
             if let Ok(m) = entry.metadata() {
                 out.newest = out.newest.max(epoch(m.modified()));
             }
