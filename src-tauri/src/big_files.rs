@@ -11,6 +11,7 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 /// Ngưỡng mặc định nếu UI không gửi: 100 MB.
 pub const DEFAULT_THRESHOLD: u64 = 100 * 1024 * 1024;
@@ -118,86 +119,105 @@ fn depth_from(root: &Path, path: &Path) -> usize {
     path.strip_prefix(root).map(|r| r.components().count()).unwrap_or(0)
 }
 
+/// Phần các thread cùng cộng vào trong lúc quét.
+struct Walk<'a, P, F> {
+    out: &'a mut BigScan,
+    totals: &'a mut HashMap<PathBuf, (u64, u64)>,
+    seen_ids: HashSet<u64>,
+    since_report: u64,
+    on_progress: &'a mut P,
+    on_file: &'a mut F,
+}
+
 /// Đi một gốc: thu file ≥ `threshold` và cộng dồn dung lượng cho từng thư mục tổ tiên trong
 /// phạm vi `MAP_DEPTH`. `on_file` được gọi cho từng file lớn tìm thấy, để UI hiện dần.
-fn walk_root(root: &Path, threshold: u64, excluded: &[PathBuf], cancel: &AtomicBool, out: &mut BigScan, totals: &mut HashMap<PathBuf, (u64, u64)>, mut on_progress: impl FnMut(&BigScan), on_file: &mut impl FnMut(&BigFile)) {
-    let mut stack = vec![root.to_path_buf()];
-    let mut since_report = 0u64;
-    let mut seen_ids: HashSet<u64> = HashSet::new();
-    while let Some(dir) = stack.pop() {
+fn walk_root<P, F>(root: &Path, threshold: u64, excluded: &[PathBuf], cancel: &AtomicBool, walk: Walk<'_, P, F>)
+where
+    P: FnMut(&BigScan) + Send,
+    F: FnMut(&BigFile) + Send,
+{
+    let state = Mutex::new(walk);
+    let visit = |dir: PathBuf, more: &mut Vec<PathBuf>| {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
         let Ok(entries) = crate::disk_entries::list(&dir) else {
-            out.denied += 1;
-            continue;
+            state.lock().unwrap().out.denied += 1;
+            return;
         };
         let at_drive_root = is_drive_root(&dir);
+        let mut files = Vec::with_capacity(entries.len());
         for entry in entries {
             // Junction/symlink: đi vào sẽ đếm trùng hoặc lạc sang ổ khác.
             if entry.is_link {
                 continue;
             }
-            let path = dir.join(&entry.name);
-            let name = entry.name.to_string_lossy().into_owned();
-            if entry.is_dir {
-                if at_drive_root && skip_at_drive_root(&name) {
-                    continue;
-                }
-                if excluded.iter().any(|ex| is_under(&path, ex)) {
-                    continue;
-                }
-                stack.push(path);
+            if !entry.is_dir {
+                files.push(entry);
                 continue;
             }
-            // Một file có nhiều hardlink chỉ chiếm chỗ một lần.
-            let bytes = if entry.file_id != 0 && !seen_ids.insert(entry.file_id) { 0 } else { entry.allocated };
-            out.scanned_files += 1;
-            out.scanned_bytes += bytes;
-            since_report += 1;
-
-            // Cộng cỡ file cho mọi thư mục tổ tiên trong phạm vi bản đồ. File nằm sâu hơn
-            // `MAP_DEPTH` vẫn được tính, chỉ là tính vào tổ tiên gần nhất còn trong phạm vi.
-            let mut cur = path.parent();
-            while let Some(d) = cur {
-                if !is_under(d, root) {
-                    break;
-                }
-                if depth_from(root, d) <= MAP_DEPTH {
-                    let e = totals.entry(d.to_path_buf()).or_insert((0, 0));
-                    e.0 += bytes;
-                    e.1 += 1;
-                }
-                cur = d.parent();
+            if at_drive_root && skip_at_drive_root(&entry.name.to_string_lossy()) {
+                continue;
             }
-
-            if bytes >= threshold {
-                let lock_kind = classify_lock(&name, &path);
-                let f = BigFile { bytes, modified: entry.modified, ext: ext_of(&path), locked: lock_kind.is_some(), lock_kind, path };
-                on_file(&f);
-                out.files.push(f);
-            }
-            if since_report >= PROGRESS_EVERY {
-                since_report = 0;
-                on_progress(out);
+            let path = dir.join(&entry.name);
+            if !excluded.iter().any(|ex| is_under(&path, ex)) {
+                more.push(path);
             }
         }
-    }
+        // Mỗi thư mục chỉ khoá một lần và cộng vào tổ tiên một lần, không làm theo từng file.
+        let mut guard = state.lock().unwrap();
+        let w = &mut *guard;
+        let (count, mut sum) = (files.len() as u64, 0u64);
+        for entry in files {
+            // Một file có nhiều hardlink chỉ chiếm chỗ một lần.
+            if entry.file_id != 0 && !w.seen_ids.insert(entry.file_id) {
+                continue;
+            }
+            let bytes = entry.allocated;
+            sum += bytes;
+            if bytes >= threshold {
+                let path = dir.join(&entry.name);
+                let lock_kind = classify_lock(&entry.name.to_string_lossy(), &path);
+                let f = BigFile { bytes, modified: entry.modified, ext: ext_of(&path), locked: lock_kind.is_some(), lock_kind, path };
+                (w.on_file)(&f);
+                w.out.files.push(f);
+            }
+        }
+        w.out.scanned_files += count;
+        w.out.scanned_bytes += sum;
+        // Thư mục sâu hơn `MAP_DEPTH` được tính vào các tổ tiên còn trong phạm vi.
+        let depth = depth_from(root, &dir);
+        for (up, d) in dir.ancestors().take(depth + 1).enumerate() {
+            if depth - up <= MAP_DEPTH {
+                let e = w.totals.entry(d.to_path_buf()).or_insert((0, 0));
+                e.0 += sum;
+                e.1 += count;
+            }
+        }
+        w.since_report += count;
+        if w.since_report >= PROGRESS_EVERY {
+            w.since_report = 0;
+            (w.on_progress)(w.out);
+        }
+    };
+    crate::tree_walk::run(vec![root.to_path_buf()], visit, || {});
 }
 
 /// Dựng cây từ bảng tổng: mỗi thư mục là con của tổ tiên gần nhất cũng có trong bảng.
 fn build_tree(root: &Path, totals: &HashMap<PathBuf, (u64, u64)>) -> Option<DirNode> {
-    fn node(path: &Path, root: &Path, totals: &HashMap<PathBuf, (u64, u64)>) -> DirNode {
+    fn node(path: &Path, totals: &HashMap<PathBuf, (u64, u64)>, inside: &HashMap<&Path, Vec<&Path>>) -> DirNode {
         let (bytes, files) = totals.get(path).copied().unwrap_or((0, 0));
-        let mut children: Vec<DirNode> = totals
-            .keys()
-            .filter(|p| p.parent() == Some(path) && depth_from(root, p) <= MAP_DEPTH)
-            .map(|p| node(p, root, totals))
-            .collect();
+        let mut children: Vec<DirNode> = inside.get(path).into_iter().flatten().map(|p| node(p, totals, inside)).collect();
         children.sort_by(|a, b| b.bytes.cmp(&a.bytes));
         DirNode { path: path.to_path_buf(), bytes, files, children }
     }
-    totals.contains_key(root).then(|| node(root, root, totals))
+    let mut inside: HashMap<&Path, Vec<&Path>> = HashMap::new();
+    for p in totals.keys().filter(|p| p.as_path() != root) {
+        if let Some(parent) = p.parent() {
+            inside.entry(parent).or_default().push(p);
+        }
+    }
+    totals.contains_key(root).then(|| node(root, totals, &inside))
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -292,14 +312,15 @@ th{{color:#93a89b}}code{{font-family:ui-monospace,monospace;color:#4ade80}}
 }
 
 /// Quét các gốc, trả file lớn (lớn nhất trước) và bản đồ thư mục theo gốc.
-pub fn scan(roots: &[PathBuf], excluded: &[PathBuf], threshold: u64, cancel: &AtomicBool, mut on_progress: impl FnMut(&BigScan), mut on_file: impl FnMut(&BigFile)) -> BigScan {
+pub fn scan(roots: &[PathBuf], excluded: &[PathBuf], threshold: u64, cancel: &AtomicBool, mut on_progress: impl FnMut(&BigScan) + Send, mut on_file: impl FnMut(&BigFile) + Send) -> BigScan {
     let mut out = BigScan::default();
     for root in roots {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
         let mut totals: HashMap<PathBuf, (u64, u64)> = HashMap::new();
-        walk_root(root, threshold, excluded, cancel, &mut out, &mut totals, &mut on_progress, &mut on_file);
+        let walk = Walk { out: &mut out, totals: &mut totals, seen_ids: HashSet::new(), since_report: 0, on_progress: &mut on_progress, on_file: &mut on_file };
+        walk_root(root, threshold, excluded, cancel, walk);
         if let Some(node) = build_tree(root, &totals) {
             out.map.push(node);
         }

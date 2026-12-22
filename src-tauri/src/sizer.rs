@@ -4,13 +4,13 @@
 //!   (xoá cache của uv/pnpm không lấy lại được phần đang dùng chung với các dự án);
 //! - bỏ qua thư mục con đã có mục riêng và file còn mới, giống hệt lúc dọn.
 //!
-//! Không đi theo symlink/junction. Mỗi lần đo chạy tuần tự trên một thread; song song hoá nằm ở
-//! tầng trên (`parallel::map`).
+//! Không đi theo symlink/junction. Các thư mục con được đo bằng nhiều thread (`tree_walk`).
 
 use crate::disk_entries::{file_facts, list};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -82,6 +82,14 @@ struct Linked {
     seen: u32,
 }
 
+/// Phần các thread cùng cộng vào trong lúc đo.
+#[derive(Default)]
+struct Walked {
+    stats: DirStats,
+    seen_ids: HashSet<u64>,
+    linked: HashMap<u64, Linked>,
+}
+
 pub fn measure(root: &Path, rules: &Rules, cancel: &AtomicBool, mut on_progress: impl FnMut(&DirStats)) -> DirStats {
     let mut stats = DirStats::default();
     if cancel.load(Ordering::Relaxed) {
@@ -106,18 +114,17 @@ pub fn measure(root: &Path, rules: &Rules, cancel: &AtomicBool, mut on_progress:
     }
     let excludes: HashSet<String> = rules.excludes.iter().map(|p| path_key(p)).collect();
     let cutoff = cutoff(rules.min_age_hours);
-    let mut seen_ids: HashSet<u64> = HashSet::new();
-    let mut linked: HashMap<u64, Linked> = HashMap::new();
-    let mut since_report = 0u64;
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
+    let state = Mutex::new(Walked::default());
+    let visit = |dir: PathBuf, more: &mut Vec<PathBuf>| {
         if cancel.load(Ordering::Relaxed) {
-            break;
+            return;
         }
         let Ok(entries) = list(&dir) else {
-            stats.denied += 1;
-            continue;
+            state.lock().unwrap().stats.denied += 1;
+            return;
         };
+        let mut here = DirStats::default();
+        let mut files: Vec<(u64, u64, u32)> = Vec::new();
         for e in entries {
             if e.is_link {
                 continue;
@@ -126,38 +133,45 @@ pub fn measure(root: &Path, rules: &Rules, cancel: &AtomicBool, mut on_progress:
                 continue;
             }
             if e.is_dir {
-                stack.push(dir.join(&e.name));
+                more.push(dir.join(&e.name));
                 continue;
             }
-            stats.newest = stats.newest.max(e.modified);
+            here.newest = here.newest.max(e.modified);
             if cutoff.is_some_and(|c| e.touched() > c) {
-                stats.recent += e.allocated;
+                here.recent += e.allocated;
                 continue;
             }
-            stats.files += 1;
-            since_report += 1;
-            if since_report >= PROGRESS_EVERY {
-                since_report = 0;
-                on_progress(&stats);
-            }
+            here.files += 1;
             if e.allocated == 0 {
                 continue;
             }
-            if e.file_id != 0 && !seen_ids.insert(e.file_id) {
-                if let Some(l) = linked.get_mut(&e.file_id) {
-                    l.seen += 1;
-                }
-                continue;
+            let links = if rules.check_links { file_facts(&dir.join(&e.name)).map_or(1, |f| f.links) } else { 1 };
+            if e.file_id == 0 {
+                here.bytes += e.allocated;
+            } else {
+                files.push((e.file_id, e.allocated, links));
             }
-            if rules.check_links {
-                if let Some(f) = file_facts(&dir.join(&e.name)).filter(|f| f.links > 1) {
-                    linked.insert(e.file_id, Linked { allocated: f.allocated, links: f.links, seen: 1 });
-                    continue;
-                }
-            }
-            stats.bytes += e.allocated;
         }
-    }
+        // Khoá một lần cho cả thư mục.
+        let mut w = state.lock().unwrap();
+        for (id, allocated, links) in files {
+            if links > 1 {
+                w.linked.entry(id).or_insert(Linked { allocated, links, seen: 0 }).seen += 1;
+            } else if w.seen_ids.insert(id) {
+                here.bytes += allocated;
+            }
+        }
+        w.stats.add(&here);
+    };
+    let mut reported = 0u64;
+    crate::tree_walk::run(vec![root.to_path_buf()], visit, || {
+        let now = state.lock().unwrap().stats;
+        if now.files >= reported + PROGRESS_EVERY {
+            reported = now.files;
+            on_progress(&now);
+        }
+    });
+    let Walked { mut stats, linked, .. } = state.into_inner().unwrap();
     for l in linked.values() {
         if l.seen >= l.links {
             stats.bytes += l.allocated;

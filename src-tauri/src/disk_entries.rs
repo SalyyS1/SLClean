@@ -29,6 +29,13 @@ pub struct FileFacts {
     pub links: u32,
 }
 
+impl FileFacts {
+    /// Ổ chỉ trống thêm khi tên cuối cùng của file mất đi.
+    pub fn freed(&self) -> u64 {
+        if self.links > 1 { 0 } else { self.allocated }
+    }
+}
+
 impl DiskEntry {
     /// Thời điểm muộn nhất giữa lúc tạo và lúc sửa. File vừa giải nén giữ ngày sửa cũ của gói,
     /// chỉ ngày tạo mới cho biết nó vừa xuất hiện.
@@ -38,7 +45,7 @@ impl DiskEntry {
 }
 
 #[cfg(windows)]
-pub use win::{file_facts, list};
+pub use win::{delete_file, file_facts, list};
 
 #[cfg(windows)]
 mod win {
@@ -46,16 +53,21 @@ mod win {
     use std::ffi::c_void;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::path::{Component, Prefix};
+    use std::sync::OnceLock;
 
     type Handle = isize;
     const INVALID: Handle = -1;
     const FILE_LIST_DIRECTORY: u32 = 0x1;
     const FILE_READ_ATTRIBUTES: u32 = 0x80;
+    const DELETE: u32 = 0x0001_0000;
     const SHARE_ALL: u32 = 0x7;
     const OPEN_EXISTING: u32 = 3;
     const FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
     const FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     const CLASS_STANDARD_INFO: u32 = 1;
+    const CLASS_DISPOSITION_EX: u32 = 21;
+    /// DELETE | POSIX_SEMANTICS (tên biến mất ngay) | IGNORE_READONLY_ATTRIBUTE.
+    const DISPOSE_NOW: u32 = 0x1 | 0x2 | 0x10;
     const CLASS_ID_BOTH_DIR: u32 = 10;
     const CLASS_ID_BOTH_DIR_RESTART: u32 = 11;
     const ERROR_NO_MORE_FILES: i32 = 18;
@@ -68,7 +80,39 @@ mod win {
     extern "system" {
         fn CreateFileW(name: *const u16, access: u32, share: u32, sec: *const c_void, disp: u32, flags: u32, tmpl: Handle) -> Handle;
         fn GetFileInformationByHandleEx(h: Handle, class: u32, buf: *mut c_void, size: u32) -> i32;
+        fn SetFileInformationByHandle(h: Handle, class: u32, buf: *const c_void, size: u32) -> i32;
+        fn GetModuleHandleW(name: *const u16) -> isize;
+        fn GetProcAddress(module: isize, name: *const u8) -> *const c_void;
         fn CloseHandle(h: Handle) -> i32;
+    }
+
+    type InfoByName = unsafe extern "system" fn(*const u16, u32, *mut c_void, u32) -> i32;
+    const CLASS_STAT_BASIC_BY_NAME: u32 = 3;
+
+    /// `GetFileInformationByName` hỏi thông tin file mà không phải mở file, nhanh hơn khoảng bốn
+    /// lần. Chỉ Windows 11 đời mới có, nên phải dò lúc chạy.
+    fn info_by_name() -> Option<InfoByName> {
+        static FOUND: OnceLock<Option<InfoByName>> = OnceLock::new();
+        *FOUND.get_or_init(|| {
+            let dll: Vec<u16> = "kernelbase.dll\0".encode_utf16().collect();
+            // SAFETY: hai chuỗi đều kết thúc bằng 0; kernelbase luôn được nạp sẵn và không bị gỡ;
+            // kiểu hàm đúng với khai báo của Windows SDK.
+            unsafe {
+                let module = GetModuleHandleW(dll.as_ptr());
+                let f = if module == 0 { std::ptr::null() } else { GetProcAddress(module, c"GetFileInformationByName".as_ptr().cast()) };
+                (!f.is_null()).then(|| std::mem::transmute::<*const c_void, InfoByName>(f))
+            }
+        })
+    }
+
+    fn facts_by_name(path: &Path) -> Option<FileFacts> {
+        let query = info_by_name()?;
+        // FILE_STAT_BASIC_INFORMATION: AllocationSize ở byte 40, FileAttributes 56, NumberOfLinks 64.
+        let mut buf = [0u64; 16];
+        // SAFETY: `wide` kết thúc bằng 0; vùng đệm thuộc về ta và đúng kích thước đã báo.
+        let ok = unsafe { query(wide(path).as_ptr(), CLASS_STAT_BASIC_BY_NAME, buf.as_mut_ptr().cast(), 128) };
+        let is_reparse = buf[7] as u32 & ATTR_REPARSE != 0;
+        (ok != 0 && !is_reparse).then(|| FileFacts { allocated: buf[5], links: buf[8] as u32 })
     }
 
     struct Owned(Handle);
@@ -177,15 +221,38 @@ mod win {
         }
     }
 
-    /// Dung lượng và số hardlink của một file. Phải mở file nên chỉ dùng khi cần.
+    /// Dung lượng và số hardlink của một file. Tốn một lời gọi cho từng file nên chỉ dùng khi cần.
     pub fn file_facts(path: &Path) -> Option<FileFacts> {
-        let h = open(path, FILE_READ_ATTRIBUTES, FLAG_BACKUP_SEMANTICS | FLAG_OPEN_REPARSE_POINT).ok()?;
+        facts_by_name(path).or_else(|| facts_by_handle(path))
+    }
+
+    pub(super) fn facts_by_handle(path: &Path) -> Option<FileFacts> {
+        facts(&open(path, FILE_READ_ATTRIBUTES, FLAG_BACKUP_SEMANTICS | FLAG_OPEN_REPARSE_POINT).ok()?)
+    }
+
+    /// Xoá một file và trả dung lượng, số hardlink của nó ngay trước khi xoá. Mở file một lần thay
+    /// vì ba (hỏi loại, hỏi dung lượng, xoá). Không mở được thư mục vì thiếu BACKUP_SEMANTICS.
+    pub fn delete_file(path: &Path) -> Option<FileFacts> {
+        let h = open(path, DELETE | FILE_READ_ATTRIBUTES, FLAG_OPEN_REPARSE_POINT).ok()?;
+        let facts = facts(&h)?;
+        // SAFETY: FILE_DISPOSITION_INFO_EX là một u32 cờ; handle còn mở.
+        let ok = unsafe { SetFileInformationByHandle(h.0, CLASS_DISPOSITION_EX, std::ptr::from_ref(&DISPOSE_NOW).cast(), 4) };
+        (ok != 0).then_some(facts)
+    }
+
+    fn facts(h: &Owned) -> Option<FileFacts> {
         // FILE_STANDARD_INFO: AllocationSize, EndOfFile, NumberOfLinks, DeletePending, Directory.
         let mut buf = [0u64; 3];
         // SAFETY: vùng đệm 24 byte đúng bằng FILE_STANDARD_INFO.
         let ok = unsafe { GetFileInformationByHandleEx(h.0, CLASS_STANDARD_INFO, buf.as_mut_ptr().cast(), 24) };
         (ok != 0).then(|| FileFacts { allocated: buf[0], links: buf[2] as u32 })
     }
+}
+
+#[cfg(not(windows))]
+pub fn delete_file(path: &Path) -> Option<FileFacts> {
+    let facts = file_facts(path)?;
+    std::fs::remove_file(path).ok().map(|_| facts)
 }
 
 #[cfg(not(windows))]
@@ -237,6 +304,8 @@ mod tests {
         assert_eq!(find("a.bin").file_id, find("b.bin").file_id);
         assert!(find("a.bin").touched() > 1_600_000_000);
         assert_eq!(file_facts(&d.join("a.bin")), Some(FileFacts { allocated: 65_536, links: 2 }));
+        #[cfg(windows)]
+        assert_eq!(win::facts_by_handle(&d.join("a.bin")), file_facts(&d.join("a.bin")), "both ways must agree");
         let _ = fs::remove_dir_all(&d);
     }
 

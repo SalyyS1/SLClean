@@ -39,7 +39,8 @@ pub mod projects;
 mod recycle_bin;
 #[cfg(windows)]
 mod registry;
-pub mod report_export;
+pub mod remove_tree;
+mod report_export;
 pub mod sarif;
 mod settings;
 #[cfg(windows)]
@@ -47,7 +48,10 @@ mod shortcuts;
 #[cfg(windows)]
 mod single_instance;
 mod sizer;
+#[cfg(test)]
+mod speed_bench;
 mod tree_probe;
+mod tree_walk;
 #[cfg(windows)]
 mod startup;
 pub mod startup_audit;

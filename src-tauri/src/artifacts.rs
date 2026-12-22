@@ -3,13 +3,14 @@
 //! khi đi cả ổ đĩa. Mỗi artifact được đối chiếu với "dấu hiệu dự án" bên cạnh nó (Cargo.toml
 //! cạnh `target`, build.gradle cạnh `build`, ...) để không nhầm thư mục thường có tên trùng.
 
-use crate::project_roots::{is_blocked_root_child, is_under, ScanPlan};
-use crate::sizer::{measure, Rules};
-use jwalk::{Parallelism, WalkDir};
+use crate::disk_entries::list;
+use crate::project_roots::{is_blocked_root_child, ScanPlan};
+use crate::sizer::{measure, path_key, Rules};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Artifact {
@@ -124,99 +125,81 @@ fn links_to_a_store(name: &str, path: &Path) -> bool {
     }
 }
 
-/// Hai pha: (1) đi qua cây, cắt nhánh ngay tại artifact/.git/thư mục bị chặn nên rất nhanh;
-/// (2) đo dung lượng các artifact song song trên pool riêng, phát từng cái khi đo xong.
+/// Số cấp thư mục tìm dự án, tính từ gốc quét.
+const MAX_DEPTH: usize = 9;
+
+enum Job {
+    /// Một thư mục cần xem các con; số là độ sâu so với gốc quét, 0 là chính gốc.
+    Look(PathBuf, usize),
+    Measure(Candidate),
+}
+
+/// Tìm và đo cùng lúc trên một hàng đợi: cắt nhánh ngay tại artifact/.git/thư mục bị chặn, và
+/// artifact vừa thấy được đo rồi báo luôn, không đợi đi hết ổ đĩa.
 pub fn find_artifacts(plan: &ScanPlan, cancel: &Arc<AtomicBool>, on_found: impl Fn(&Artifact) + Sync) -> Vec<Artifact> {
-    let mut candidates = Vec::new();
-    let excluded = Arc::new(plan.excluded.clone());
-    for root in &plan.roots {
+    // Đi từ trên xuống nên chỉ cần so đúng thư mục bị loại, không phải thử từng tiền tố.
+    let excluded: HashSet<String> = plan.excluded.iter().map(|p| path_key(p)).collect();
+    let found = Mutex::new(Vec::new());
+    let visit = |job: Job, more: &mut Vec<Job>| {
         if cancel.load(Ordering::Relaxed) {
-            break;
+            return;
         }
-        let root_owned = root.clone();
-        let at_drive_root = root.parent().is_none();
-        let excluded = excluded.clone();
-        // Pool rayon riêng cho pha tìm: không có busy-timeout như pool toàn cục nên
-        // không bao giờ bỏ dở giữa chừng khi máy đang bận.
-        let walk = WalkDir::new(root)
-            .follow_links(false)
-            .skip_hidden(false)
-            .max_depth(9)
-            .parallelism(Parallelism::RayonNewPool(4))
-            .process_read_dir(move |_, parent, _, children| {
-                let is_root = parent == root_owned;
-                // Thư mục output của Cargo ở bất kỳ tên và chỗ nào (CARGO_TARGET_DIR): giữ lại
-                // đúng file dấu hiệu để vòng ngoài nhận ra, không đi vào trong.
-                let marked = |n: &str| children.iter().flatten().any(|c| c.file_type().is_file() && c.file_name() == n);
-                if !is_root && marked(CARGO_MARK) && marked("CACHEDIR.TAG") {
-                    children.retain(|c| c.as_ref().is_ok_and(|c| c.file_name() == CARGO_MARK));
+        match job {
+            Job::Look(dir, depth) => look(&dir, depth, &excluded, more),
+            Job::Measure(c) => {
+                let rules = Rules { check_links: links_to_a_store(&c.name, &c.path), ..Rules::default() };
+                let stats = measure(&c.path, &rules, cancel, |_| {});
+                // Bị huỷ giữa chừng thì con số chỉ là một phần, không nêu.
+                if cancel.load(Ordering::Relaxed) {
                     return;
                 }
-                children.retain(|c| match c {
-                    Ok(child) if child.file_type().is_dir() && !child.file_type().is_symlink() => {
-                        let name = child.file_name().to_string_lossy();
-                        if is_root && is_blocked_root_child(&name, at_drive_root) {
-                            return false;
-                        }
-                        !excluded.iter().any(|ex| is_under(&child.path(), ex))
-                    }
-                    _ => true,
-                });
-                for child in children.iter_mut().flatten() {
-                    if !child.file_type().is_dir() || child.file_type().is_symlink() {
-                        continue;
-                    }
-                    let name = child.file_name().to_string_lossy().to_string();
-                    if SKIP.contains(&name.as_str()) || (is_artifact_name(&name) && classify(&name, parent, &child.path()).is_some()) {
-                        child.read_children = None;
-                    }
-                }
-            });
-        for entry in walk.into_iter().flatten() {
-            if cancel.load(Ordering::Relaxed) {
-                break;
+                let art = Artifact { path: c.path, project: c.parent, kind: c.name, tool: c.tool.to_string(), bytes: stats.bytes, files: stats.files, modified: stats.newest };
+                on_found(&art);
+                found.lock().unwrap().push(art);
             }
-            if entry.file_type().is_file() && entry.file_name() == CARGO_MARK {
-                let path = entry.parent_path().to_path_buf();
-                if let (Some(parent), Some(name)) = (path.parent().map(Path::to_path_buf), path.file_name().map(|n| n.to_string_lossy().to_string())) {
-                    if path.join("CACHEDIR.TAG").is_file() && !inside_installed_app(&path) {
-                        candidates.push(Candidate { path, parent, name, tool: "Cargo" });
-                    }
-                }
-                continue;
-            }
-            if !entry.file_type().is_dir() || entry.file_type().is_symlink() {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().to_string();
-            if !is_artifact_name(&name) {
-                continue;
-            }
-            let path = entry.path();
-            if inside_installed_app(&path) {
-                continue;
-            }
-            let Some(parent) = path.parent().map(Path::to_path_buf) else { continue };
-            let Some(tool) = classify(&name, &parent, &path) else { continue };
-            candidates.push(Candidate { path, parent, name, tool });
         }
-    }
-
-    let mut found = crate::parallel::map(candidates, crate::parallel::default_workers(), |c| {
-        if cancel.load(Ordering::Relaxed) {
-            return None;
-        }
-        let rules = Rules { check_links: links_to_a_store(&c.name, &c.path), ..Rules::default() };
-        let stats = measure(&c.path, &rules, cancel, |_| {});
-        let art = Artifact { path: c.path, project: c.parent, kind: c.name, tool: c.tool.to_string(), bytes: stats.bytes, files: stats.files, modified: stats.newest };
-        on_found(&art);
-        Some(art)
-    })
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>();
+    };
+    crate::tree_walk::run(plan.roots.iter().map(|r| Job::Look(r.clone(), 0)).collect(), visit, || {});
+    let mut found = found.into_inner().unwrap();
     found.sort_by(|a, b| b.bytes.cmp(&a.bytes));
     found
+}
+
+fn look(dir: &Path, depth: usize, excluded: &HashSet<String>, more: &mut Vec<Job>) {
+    let Ok(entries) = list(dir) else { return };
+    let is_root = depth == 0;
+    let at_drive_root = is_root && dir.parent().is_none();
+    // Thư mục output của Cargo ở bất kỳ tên và chỗ nào (CARGO_TARGET_DIR).
+    let has = |n: &str| entries.iter().any(|e| !e.is_dir && e.name == n);
+    if !is_root && has(CARGO_MARK) && has("CACHEDIR.TAG") {
+        if let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) {
+            if !inside_installed_app(dir) {
+                more.push(Job::Measure(Candidate { path: dir.to_path_buf(), parent: parent.to_path_buf(), name: name.to_string_lossy().into_owned(), tool: "Cargo" }));
+            }
+        }
+        return;
+    }
+    for e in entries.iter().filter(|e| e.is_dir && !e.is_link) {
+        let name = e.name.to_string_lossy();
+        if SKIP.contains(&name.as_ref()) || (is_root && is_blocked_root_child(&name, at_drive_root)) {
+            continue;
+        }
+        let path = dir.join(&e.name);
+        if excluded.contains(&path_key(&path)) {
+            continue;
+        }
+        if is_artifact_name(&name) {
+            if let Some(tool) = classify(&name, dir, &path) {
+                if !inside_installed_app(&path) {
+                    more.push(Job::Measure(Candidate { path, parent: dir.to_path_buf(), name: name.into_owned(), tool }));
+                }
+                continue;
+            }
+        }
+        if depth + 1 < MAX_DEPTH {
+            more.push(Job::Look(path, depth + 1));
+        }
+    }
 }
 
 #[cfg(test)]

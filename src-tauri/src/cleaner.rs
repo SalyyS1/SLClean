@@ -4,12 +4,11 @@
 //! nhiều thư mục (profile trình duyệt gom Cache, Code Cache, GPUCache…).
 
 use crate::disk_entries::file_facts;
+use crate::remove_tree::{remove_trees, Guard};
 use crate::sizer::{cutoff, path_key};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct CleanItem {
@@ -173,121 +172,8 @@ pub(crate) fn is_root_like(path: &Path) -> bool {
     std::env::var_os("SystemRoot").map(|v| lower(Path::new(&v))).map(|sr| target.starts_with(&format!("{sr}\\"))).unwrap_or(false)
 }
 
-fn clear_readonly(path: &Path) {
-    if let Ok(meta) = fs::symlink_metadata(path) {
-        let mut perm = meta.permissions();
-        if perm.readonly() {
-            perm.set_readonly(false);
-            let _ = fs::set_permissions(path, perm);
-        }
-    }
-}
-
-fn remove_file_retry(path: &Path) -> bool {
-    if fs::remove_file(path).is_ok() {
-        return true;
-    }
-    clear_readonly(path);
-    fs::remove_file(path).is_ok()
-}
-
-/// Quy tắc giữ lại trong lúc xoá, trùng với quy tắc lúc đo (`sizer::Rules`).
-#[derive(Default)]
-struct Guard {
-    excludes: HashSet<String>,
-    cutoff: Option<u64>,
-}
-
-impl Guard {
-    fn of(item: &CleanItem) -> Guard {
-        Guard { excludes: item.excludes.iter().map(|p| path_key(p)).collect(), cutoff: cutoff(item.min_age_hours) }
-    }
-
-    fn is_empty(&self) -> bool {
-        self.excludes.is_empty() && self.cutoff.is_none()
-    }
-
-    fn excluded(&self, path: &Path) -> bool {
-        !self.excludes.is_empty() && self.excludes.contains(&path_key(path))
-    }
-
-    fn too_recent(&self, meta: &fs::Metadata) -> bool {
-        let secs = |t: std::io::Result<SystemTime>| t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
-        self.cutoff.is_some_and(|c| secs(meta.created()).max(secs(meta.modified())) > c)
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-struct Tally {
-    freed: u64,
-    removed: u64,
-    skipped: u64,
-    kept: u64,
-}
-
-impl Tally {
-    fn add(&mut self, o: Tally) {
-        self.freed += o.freed;
-        self.removed += o.removed;
-        self.skipped += o.skipped;
-        self.kept += o.kept;
-    }
-}
-
-/// Xoá thẳng một cây thư mục (không đi theo symlink/junction).
-fn remove_tree(path: &Path, guard: &Guard) -> Tally {
-    let skipped = Tally { skipped: 1, ..Tally::default() };
-    let kept = Tally { kept: 1, ..Tally::default() };
-    let meta = match fs::symlink_metadata(path) {
-        Ok(m) => m,
-        Err(_) => return skipped,
-    };
-    if guard.excluded(path) {
-        return kept;
-    }
-    let recent = guard.too_recent(&meta);
-    if meta.file_type().is_symlink() {
-        if recent {
-            return kept;
-        }
-        // Junction/symlink: chỉ bỏ liên kết, không đụng đích. Junction thư mục cần remove_dir.
-        let ok = fs::remove_dir(path).is_ok() || remove_file_retry(path);
-        return if ok { Tally { removed: 1, ..Tally::default() } } else { skipped };
-    }
-    if !meta.is_dir() {
-        if recent {
-            return kept;
-        }
-        // Ổ chỉ trống thêm khi tên cuối cùng của file mất đi; hỏi trước khi xoá.
-        let freed = match file_facts(path) {
-            Some(f) if f.links > 1 => 0,
-            Some(f) => f.allocated,
-            None => meta.len(),
-        };
-        return if remove_file_retry(path) { Tally { freed, removed: 1, ..Tally::default() } } else { skipped };
-    }
-    let entries = match fs::read_dir(path) {
-        Ok(it) => it,
-        Err(_) => return skipped,
-    };
-    let mut t = Tally::default();
-    for entry in entries.flatten() {
-        t.add(remove_tree(&entry.path(), guard));
-    }
-    if t.skipped == 0 && t.kept == 0 {
-        if recent {
-            // Thư mục vừa tạo, app có thể sắp ghi vào.
-            t.kept += 1;
-            return t;
-        }
-        clear_readonly(path);
-        if fs::remove_dir(path).is_ok() {
-            t.removed += 1;
-        } else {
-            t.skipped += 1;
-        }
-    }
-    t
+fn guard_of(item: &CleanItem) -> Guard {
+    Guard { excludes: item.excludes.iter().map(|p| path_key(p)).collect(), cutoff: cutoff(item.min_age_hours) }
 }
 
 /// Thùng rác nhận nguyên thư mục, nên phải tách ra những cây con không chứa gì cần giữ.
@@ -366,28 +252,35 @@ fn clean_path(root: &Path, keep_root: bool, guard: &Guard, to_trash: bool, res: 
             }
             targets = parts;
         }
-        for t in &targets {
-            let size = trash_size(t);
-            match trash::delete(t) {
-                Ok(()) => {
-                    res.freed += size;
-                    res.removed += 1;
-                }
-                Err(e) => {
-                    res.skipped += 1;
-                    if res.error.is_none() {
-                        res.error = Some(format!("trash: {e}"));
-                    }
-                }
-            }
-        }
+        move_to_trash(&targets, res);
     } else {
-        for t in &targets {
-            let t = remove_tree(t, guard);
-            res.freed += t.freed;
-            res.removed += t.removed;
-            res.skipped += t.skipped;
-            res.kept += t.kept;
+        let t = remove_trees(&targets, guard);
+        res.freed += t.freed;
+        res.removed += t.removed;
+        res.skipped += t.skipped;
+        res.kept += t.kept;
+    }
+}
+
+/// Đưa cả loạt vào Thùng rác bằng một thao tác, nhanh hơn nhiều so với từng thư mục một. Có lỗi
+/// thì làm lại riêng từng thứ còn sót để biết đích danh cái nào kẹt.
+fn move_to_trash(targets: &[PathBuf], res: &mut CleanResult) {
+    if targets.is_empty() {
+        return;
+    }
+    let sizes: Vec<u64> = targets.iter().map(|t| trash_size(t)).collect();
+    let batch = trash::delete_all(targets);
+    for (t, size) in targets.iter().zip(sizes) {
+        let left = batch.is_err() && fs::symlink_metadata(t).is_ok();
+        match if left { trash::delete(t) } else { Ok(()) } {
+            Ok(()) => {
+                res.freed += size;
+                res.removed += 1;
+            }
+            Err(e) => {
+                res.skipped += 1;
+                res.error.get_or_insert_with(|| format!("trash: {e}"));
+            }
         }
     }
 }
@@ -403,7 +296,7 @@ pub fn clean_one(item: &CleanItem, to_trash: bool) -> CleanResult {
         res.error = Some("missing".into());
         return res;
     }
-    let guard = Guard::of(item);
+    let guard = guard_of(item);
     for p in &item.paths {
         clean_path(p, item.keep_root, &guard, to_trash, &mut res);
     }
@@ -416,6 +309,7 @@ pub fn clean_one(item: &CleanItem, to_trash: bool) -> CleanResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::SystemTime;
 
     /// Dung lượng cấp phát của b.bin; hai file nhỏ còn lại chiếm 0 hoặc một cluster tuỳ ổ.
     const B: u64 = 65_536;
