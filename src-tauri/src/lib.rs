@@ -12,14 +12,17 @@ mod big_files;
 pub mod blob_dupes;
 mod catalog;
 mod catalog_dynamic;
+mod catalog_measure;
 mod catalog_specs;
 mod cleaner;
 pub mod cli;
 pub mod dead_links;
 pub mod disk_health;
+mod disk_entries;
 mod drives;
 mod duplicates;
 mod elevation;
+mod entry_owners;
 pub mod env_reclaimer;
 mod history;
 #[cfg(windows)]
@@ -65,6 +68,10 @@ pub struct CatalogItem {
     pub bytes: u64,
     pub files: u64,
     pub denied: u64,
+    /// Byte còn được dự án khác dùng chung qua hardlink; dọn mục này không lấy lại được.
+    pub shared: u64,
+    /// Byte của file còn mới, được giữ lại.
+    pub recent: u64,
 }
 
 #[cfg(windows)]
@@ -123,21 +130,13 @@ async fn scan_catalog(app: AppHandle, state: State<'_, ScanState>) -> Result<Vec
         let entries = catalog::existing_entries();
         let _ = app.emit("catalog-start", &entries);
         let mut items = parallel::map(entries, parallel::default_workers(), |entry| {
-            let mut total = sizer::DirStats::default();
-            let last = Mutex::new(Instant::now());
-            for p in &entry.paths {
-                let st = sizer::dir_stats_with(p, &cancel, |partial| {
-                    let mut t = last.lock().unwrap();
-                    if t.elapsed() >= Duration::from_millis(250) {
-                        *t = Instant::now();
-                        let _ = app.emit("catalog-progress", CatalogProgress { id: entry.id.clone(), bytes: total.bytes + partial.bytes, files: total.files + partial.files });
-                    }
-                });
-                total.bytes += st.bytes;
-                total.files += st.files;
-                total.denied += st.denied;
-            }
-            let item = CatalogItem { entry, bytes: total.bytes, files: total.files, denied: total.denied };
+            let mut last = Instant::now();
+            let item = catalog_measure::measure_entry(entry, &cancel, |e, so_far| {
+                if last.elapsed() >= Duration::from_millis(250) {
+                    last = Instant::now();
+                    let _ = app.emit("catalog-progress", CatalogProgress { id: e.id.clone(), bytes: so_far.bytes, files: so_far.files });
+                }
+            });
             let _ = app.emit("catalog-item", &item);
             item
         });
@@ -181,8 +180,9 @@ async fn project_roots(app: AppHandle) -> Result<RootsInfo, String> {
 
 /// Dọn các mục đã chọn. Mỗi mục xong phát event `clean-progress`.
 #[tauri::command]
-async fn clean(app: AppHandle, items: Vec<cleaner::CleanItem>, to_trash: bool) -> Result<Vec<cleaner::CleanResult>, String> {
+async fn clean(app: AppHandle, mut items: Vec<cleaner::CleanItem>, to_trash: bool) -> Result<Vec<cleaner::CleanResult>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        catalog::apply_guards(&mut items);
         let results: Vec<cleaner::CleanResult> = items
             .iter()
             .map(|item| {
@@ -304,18 +304,7 @@ async fn export_audit_report(format: String, path: PathBuf) -> Result<String, St
 }
 
 fn write_audit_report(format: &str, path: &Path) -> Result<String, String> {
-    let cancel = AtomicBool::new(false);
-    let entries = catalog::existing_entries();
-    let items: Vec<CatalogItem> = parallel::map(entries, parallel::default_workers(), |entry| {
-        let mut total = sizer::DirStats::default();
-        for p in &entry.paths {
-            let st = sizer::dir_stats(p, &cancel);
-            total.bytes += st.bytes;
-            total.files += st.files;
-            total.denied += st.denied;
-        }
-        CatalogItem { entry, bytes: total.bytes, files: total.files, denied: total.denied }
-    });
+    let items = catalog_measure::measure_catalog();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -565,7 +554,10 @@ async fn scan_leftovers(app: AppHandle, state: State<'_, ScanState>) -> Result<V
         let desktop = installed_apps::list();
         let store = store_apps::list();
         let owners = leftovers::Owners::build(&desktop, &store, store_apps::installed_families(), &usage);
-        let list = leftovers::scan(&roots, &owners, &usage);
+        // Thư mục đã có mục riêng ở màn hình Dọn dẹp thì không nêu lần nữa.
+        let listed: std::collections::HashSet<String> = catalog::existing_entries().iter().flat_map(|e| e.paths.iter().map(|p| catalog::lower(p))).collect();
+        let mut list = leftovers::scan(&roots, &owners, &usage);
+        list.retain(|l| !listed.contains(&catalog::lower(&l.path)));
         let _ = app.emit("leftovers-list", &list);
         let targets = list.iter().map(|l| (l.id.clone(), l.path.clone())).collect();
         measure_dirs(&app, &cancel, "leftover-size", targets);

@@ -190,12 +190,15 @@ mod tests {
             id: "npm".into(),
             paths: vec![PathBuf::from("/tmp/npm-cache")],
             keep_root: true,
+            excludes: vec![],
+            min_age_hours: 0,
         }];
         let results = vec![CleanResult {
             id: "npm".into(),
             freed: 500_000_000,
             removed: 120,
             skipped: 0,
+            kept: 0,
             error: None,
         }];
 

@@ -300,7 +300,7 @@ pub fn remove_dead(id: &str, delete_folder: bool) -> Result<ActionOutcome, Strin
     let mut leftover_dir = d.install_dir.clone().filter(|p| p.is_dir());
     if delete_folder {
         if let Some(dir) = leftover_dir.take() {
-            let item = crate::cleaner::CleanItem { id: id.to_string(), paths: vec![dir.clone()], keep_root: false };
+            let item = crate::cleaner::CleanItem { id: id.to_string(), paths: vec![dir.clone()], keep_root: false, excludes: vec![], min_age_hours: 0 };
             let r = crate::cleaner::clean_one(&item, false);
             freed = r.freed;
             if dir.is_dir() {

@@ -8,7 +8,7 @@
 
 use crate::project_roots::is_under;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -109,10 +109,6 @@ fn is_drive_root(p: &Path) -> bool {
     p.parent().is_none()
 }
 
-fn modified_epoch(m: &std::fs::Metadata) -> u64 {
-    m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
-}
-
 fn ext_of(p: &Path) -> String {
     p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
 }
@@ -127,30 +123,24 @@ fn depth_from(root: &Path, path: &Path) -> usize {
 fn walk_root(root: &Path, threshold: u64, excluded: &[PathBuf], cancel: &AtomicBool, out: &mut BigScan, totals: &mut HashMap<PathBuf, (u64, u64)>, mut on_progress: impl FnMut(&BigScan), on_file: &mut impl FnMut(&BigFile)) {
     let mut stack = vec![root.to_path_buf()];
     let mut since_report = 0u64;
+    let mut seen_ids: HashSet<u64> = HashSet::new();
     while let Some(dir) = stack.pop() {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        let read = match std::fs::read_dir(&dir) {
-            Ok(it) => it,
-            Err(_) => {
-                out.denied += 1;
-                continue;
-            }
+        let Ok(entries) = crate::disk_entries::list(&dir) else {
+            out.denied += 1;
+            continue;
         };
         let at_drive_root = is_drive_root(&dir);
-        for entry in read.flatten() {
-            let Ok(ft) = entry.file_type() else {
-                out.denied += 1;
-                continue;
-            };
+        for entry in entries {
             // Junction/symlink: đi vào sẽ đếm trùng hoặc lạc sang ổ khác.
-            if ft.is_symlink() {
+            if entry.is_link {
                 continue;
             }
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if ft.is_dir() {
+            let path = dir.join(&entry.name);
+            let name = entry.name.to_string_lossy().into_owned();
+            if entry.is_dir {
                 if at_drive_root && skip_at_drive_root(&name) {
                     continue;
                 }
@@ -160,14 +150,8 @@ fn walk_root(root: &Path, threshold: u64, excluded: &[PathBuf], cancel: &AtomicB
                 stack.push(path);
                 continue;
             }
-            if !ft.is_file() {
-                continue;
-            }
-            let Ok(m) = entry.metadata() else {
-                out.denied += 1;
-                continue;
-            };
-            let bytes = m.len();
+            // Một file có nhiều hardlink chỉ chiếm chỗ một lần.
+            let bytes = if entry.file_id != 0 && !seen_ids.insert(entry.file_id) { 0 } else { entry.allocated };
             out.scanned_files += 1;
             out.scanned_bytes += bytes;
             since_report += 1;
@@ -189,7 +173,7 @@ fn walk_root(root: &Path, threshold: u64, excluded: &[PathBuf], cancel: &AtomicB
 
             if bytes >= threshold {
                 let lock_kind = classify_lock(&name, &path);
-                let f = BigFile { bytes, modified: modified_epoch(&m), ext: ext_of(&path), locked: lock_kind.is_some(), lock_kind, path };
+                let f = BigFile { bytes, modified: entry.modified, ext: ext_of(&path), locked: lock_kind.is_some(), lock_kind, path };
                 on_file(&f);
                 out.files.push(f);
             }
@@ -334,11 +318,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("a/b/c/d")).unwrap();
         std::fs::create_dir_all(root.join("small")).unwrap();
-        std::fs::write(root.join("a/big.bin"), vec![7u8; 4000]).unwrap();
-        std::fs::write(root.join("a/b/mid.iso"), vec![7u8; 2000]).unwrap();
+        std::fs::write(root.join("a/big.bin"), vec![7u8; 16384]).unwrap();
+        std::fs::write(root.join("a/b/mid.iso"), vec![7u8; 8192]).unwrap();
         // Nằm sâu hơn MAP_DEPTH: vẫn phải được tính vào tổ tiên còn trong phạm vi.
-        std::fs::write(root.join("a/b/c/d/deep.bin"), vec![7u8; 3000]).unwrap();
-        std::fs::write(root.join("small/tiny.txt"), vec![7u8; 10]).unwrap();
+        std::fs::write(root.join("a/b/c/d/deep.bin"), vec![7u8; 12288]).unwrap();
+        std::fs::write(root.join("small/tiny.txt"), vec![7u8; 4096]).unwrap();
         root
     }
 
@@ -349,20 +333,20 @@ mod tests {
     #[test]
     fn only_files_at_or_above_threshold_are_listed() {
         let root = fixture("threshold");
-        let s = scan_at(&root, 2000);
+        let s = scan_at(&root, 8192);
         let names: Vec<String> = s.files.iter().map(|f| f.path.file_name().unwrap().to_string_lossy().into_owned()).collect();
         assert_eq!(names, vec!["big.bin", "deep.bin", "mid.iso"], "sắp lớn trước, bỏ file dưới ngưỡng");
-        assert_eq!(s.files[0].bytes, 4000);
+        assert_eq!(s.files[0].bytes, 16384);
         assert_eq!(s.files[0].ext, "bin");
         assert_eq!(s.files[2].ext, "iso");
         assert!(s.files.iter().all(|f| f.modified > 1_600_000_000), "phải đọc được ngày sửa");
         assert_eq!(s.scanned_files, 4, "vẫn đi qua mọi file để dựng bản đồ");
-        assert_eq!(s.scanned_bytes, 9010);
+        assert_eq!(s.scanned_bytes, 40960);
         let exts = summarize_extensions(&s.files, 10);
         assert_eq!(exts.len(), 2);
         assert_eq!(exts[0].ext, "bin");
         assert_eq!(exts[0].category, "ai-model");
-        assert_eq!(exts[0].bytes, 7000);
+        assert_eq!(exts[0].bytes, 28672);
         assert_eq!(exts[1].ext, "iso");
         assert_eq!(exts[1].category, "vm-disk");
         let _ = std::fs::remove_dir_all(&root);
@@ -374,12 +358,12 @@ mod tests {
         let s = scan_at(&root, 1_000_000);
         assert!(s.files.is_empty(), "ngưỡng cao thì không có file nào được nêu");
         let top = &s.map[0];
-        assert_eq!(top.bytes, 9010, "gốc phải cộng đủ mọi file, kể cả file sâu");
+        assert_eq!(top.bytes, 40960, "gốc phải cộng đủ mọi file, kể cả file sâu");
         assert_eq!(top.files, 4);
         let a = top.children.iter().find(|c| c.path.ends_with("a")).expect("thư mục a");
-        assert_eq!(a.bytes, 9000, "a gồm cả deep.bin nằm sâu hơn mức cắt");
+        assert_eq!(a.bytes, 36864, "a gồm cả deep.bin nằm sâu hơn mức cắt");
         let small = top.children.iter().find(|c| c.path.ends_with("small")).expect("thư mục small");
-        assert_eq!(small.bytes, 10);
+        assert_eq!(small.bytes, 4096);
         assert!(top.children[0].bytes >= top.children[1].bytes, "con sắp theo cỡ giảm dần");
         // Cắt đúng độ sâu: không có nút nào quá MAP_DEPTH cấp từ gốc.
         fn max_depth(n: &DirNode, root: &Path) -> usize {
@@ -390,9 +374,18 @@ mod tests {
     }
 
     #[test]
+    fn hardlinks_are_counted_once() {
+        let root = fixture("links");
+        std::fs::hard_link(root.join("a/big.bin"), root.join("small/same.bin")).unwrap();
+        let s = scan_at(&root, 1);
+        assert_eq!((s.map[0].bytes, s.scanned_files), (40960, 5));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn excluded_folders_are_never_entered() {
         let root = fixture("excluded");
-        let s = scan(&[root.clone()], &[root.join("a")], 1000, &AtomicBool::new(false), |_| {}, |_| {});
+        let s = scan(&[root.clone()], &[root.join("a")], 8192, &AtomicBool::new(false), |_| {}, |_| {});
         assert!(s.files.is_empty(), "mọi file lớn đều nằm trong a: {:?}", s.files);
         assert_eq!(s.scanned_files, 1, "chỉ còn tiny.txt ngoài a");
         let _ = std::fs::remove_dir_all(&root);
@@ -424,9 +417,9 @@ mod tests {
     fn callbacks_report_each_big_file_as_it_is_found() {
         let root = fixture("callback");
         let mut seen = Vec::new();
-        scan(&[root.clone()], &[], 2000, &AtomicBool::new(false), |_| {}, |f| seen.push(f.bytes));
+        scan(&[root.clone()], &[], 8192, &AtomicBool::new(false), |_| {}, |f| seen.push(f.bytes));
         seen.sort_unstable();
-        assert_eq!(seen, vec![2000, 3000, 4000], "mỗi file lớn phải được phát ngay khi gặp");
+        assert_eq!(seen, vec![8192, 12288, 16384], "mỗi file lớn phải được phát ngay khi gặp");
         let _ = std::fs::remove_dir_all(&root);
     }
 

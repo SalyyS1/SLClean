@@ -5,8 +5,8 @@
 
 use crate::{
     ai_junk, ai_sessions, artifacts, big_files, blob_dupes, catalog, catalog_specs, cleaner,
-    dead_links, disk_health, drives, elevation, env_reclaimer, ledger, mcp, parallel,
-    project_roots, projects, report_export, sarif, settings, sizer, startup_audit,
+    dead_links, disk_health, drives, elevation, env_reclaimer, ledger, mcp,
+    project_roots, projects, report_export, sarif, settings, startup_audit,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -528,28 +528,6 @@ fn emit_output(text: &str, out: Option<&PathBuf>) -> Result<(), String> {
     }
 }
 
-fn measure_catalog() -> Vec<crate::CatalogItem> {
-    let cancel = AtomicBool::new(false);
-    let entries = catalog::existing_entries();
-    let mut items = parallel::map(entries, parallel::default_workers(), |entry| {
-        let mut total = sizer::DirStats::default();
-        for p in &entry.paths {
-            let st = sizer::dir_stats(p, &cancel);
-            total.bytes += st.bytes;
-            total.files += st.files;
-            total.denied += st.denied;
-        }
-        crate::CatalogItem {
-            entry,
-            bytes: total.bytes,
-            files: total.files,
-            denied: total.denied,
-        }
-    });
-    items.sort_by(|a, b| b.bytes.cmp(&a.bytes));
-    items
-}
-
 pub fn help_text() -> String {
     format!(
         "SLClean {} - Local-first cache, artifact & AI weight blob inspector\n\n\
@@ -817,7 +795,7 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             report_csv,
             out,
         } => {
-            let catalog_items = measure_catalog();
+            let catalog_items = crate::catalog_measure::measure_catalog();
             let mut safe_bytes = 0u64;
             let mut rebuild_bytes = 0u64;
             let mut review_bytes = 0u64;
@@ -1071,7 +1049,7 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             out,
         } => {
             let elevated = elevation::is_elevated();
-            let catalog_items = measure_catalog();
+            let catalog_items = crate::catalog_measure::measure_catalog();
             let eligible: Vec<&crate::CatalogItem> = catalog_items
                 .iter()
                 .filter(|it| {
@@ -1096,11 +1074,7 @@ code{{font-family:ui-monospace,monospace;background:#1c2520;padding:3px 6px;bord
             if !dry_run {
                 let mut reqs = Vec::new();
                 for it in &eligible {
-                    let req = cleaner::CleanItem {
-                        id: it.entry.id.clone(),
-                        paths: it.entry.paths.clone(),
-                        keep_root: it.entry.keep_root,
-                    };
+                    let req = it.entry.to_clean_item();
                     results.push(cleaner::clean_one(&req, to_trash));
                     reqs.push(req);
                 }

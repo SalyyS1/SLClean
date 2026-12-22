@@ -17,6 +17,9 @@ pub fn entries(r: &Roots) -> Vec<CatalogEntry> {
     steam(r, &mut out);
     store_apps(r, &mut out);
     root_temp_dirs(r, &mut out);
+    updater_downloads(r, &mut out);
+    webview2_apps(r, &mut out);
+    old_claude_versions(r, &mut out);
     out
 }
 
@@ -69,7 +72,7 @@ const PROFILE_CACHE: &[&str] = &[
     "Cache", "Code Cache", "GPUCache", "DawnGraphiteCache", "DawnWebGPUCache",
     "Service Worker/CacheStorage", "Service Worker/ScriptCache", "ShaderCache", "GrShaderCache",
 ];
-const ROOT_CACHE: &[&str] = &["ShaderCache", "GrShaderCache", "GraphiteDawnCache"];
+const ROOT_CACHE: &[&str] = &["ShaderCache", "GrShaderCache", "GraphiteDawnCache", "component_crx_cache", "extensions_crx_cache"];
 
 /// Tên hiển thị từng profile từ `Local State` (profile.info_cache.<dir>.name).
 fn profile_names(root: &Path) -> HashMap<String, String> {
@@ -120,8 +123,8 @@ fn chromium_browsers(r: &Roots, out: &mut Vec<CatalogEntry>) {
             r,
             format!("{}-shader", slug(b.name)),
             "browser",
-            Text::new(format!("{} — shader cache", b.name), format!("{} — shader cache", b.name)),
-            Text::new("Cache shader GPU dùng chung các profile; trình duyệt tự tạo lại.", "GPU shader cache shared by all profiles; the browser rebuilds it."),
+            Text::new(format!("{} — cache dùng chung", b.name), format!("{} — shared cache", b.name)),
+            Text::new("Shader GPU và gói thành phần đã tải, dùng chung các profile; trình duyệt tự tạo lại.", "GPU shaders and downloaded component packages shared by all profiles; the browser recreates them."),
             root.clone(),
             paths,
             Safety::Safe,
@@ -393,6 +396,11 @@ fn root_kind(name: &str) -> Option<RootKind> {
     None
 }
 
+/// Tên thư mục được phép dọn dù nằm ngay dưới gốc ổ đĩa.
+pub fn is_drive_root_temp_name(name: &str) -> bool {
+    root_kind(name).is_some()
+}
+
 fn root_temp_dirs(r: &Roots, out: &mut Vec<CatalogEntry>) {
     let mut bases: Vec<PathBuf> = r.drives.clone();
     bases.push(r.home.clone());
@@ -411,6 +419,70 @@ fn root_temp_dirs(r: &Roots, out: &mut Vec<CatalogEntry>) {
             }
         }
     }
+}
+
+// ---------- Bản cập nhật đã tải của app Electron ----------
+
+/// electron-updater giữ bộ cài đã tải ở `%LOCALAPPDATA%\<app>-updater` (`installer.exe`, `pending\`)
+/// và không dọn sau khi cập nhật xong, mỗi app vài trăm MB.
+fn updater_downloads(r: &Roots, out: &mut Vec<CatalogEntry>) {
+    for dir in subdirs(&r.local) {
+        let dn = name_of(&dir);
+        let Some(app) = dn.strip_suffix("-updater").filter(|a| !a.is_empty()) else { continue };
+        if !dir.join("pending").is_dir() && !dir.join("installer.exe").is_file() {
+            continue;
+        }
+        let shown = app_label(app.trim_start_matches('@'));
+        let label = Text::new(format!("{shown} — bộ cài cập nhật đã tải"), format!("{shown} — downloaded updates"));
+        let note = Text::new("Bộ cài app tự tải để cập nhật. Đã cài xong thì không cần nữa; lần cập nhật sau app tự tải lại.", "Installers the app downloaded to update itself. Not needed once installed; the next update downloads its own.");
+        out.extend(make_entry(r, format!("updater-{}", slug(app)), "app", label, note, dir, vec![], Safety::Safe, true));
+    }
+}
+
+// ---------- App dùng WebView2 (Tauri, WinUI) ----------
+
+fn webview2_apps(r: &Roots, out: &mut Vec<CatalogEntry>) {
+    let mut paths = Vec::new();
+    for dir in subdirs(&r.local).into_iter().chain(subdirs(&r.roaming)) {
+        let view = dir.join("EBWebView");
+        if !view.is_dir() {
+            continue;
+        }
+        paths.extend(existing(&view, ROOT_CACHE));
+        for profile in subdirs(&view).into_iter().filter(|p| is_profile_dir(&name_of(p))) {
+            paths.extend(existing(&profile, PROFILE_CACHE));
+        }
+    }
+    let label = Text::new("App dùng WebView2 — cache", "WebView2 apps — cache");
+    let note = Text::new("Cache web của các app chạy trên WebView2 (Tauri…). Đăng nhập và dữ liệu app không bị đụng.", "Web caches of apps built on WebView2 (Tauri…). Logins and app data are untouched.");
+    if let Some(first) = paths.first().cloned() {
+        out.extend(make_entry(r, "webview2-apps", "app", label, note, first, paths, Safety::Safe, true));
+    }
+}
+
+// ---------- Bản Claude Code cũ ----------
+
+/// Số phiên bản dạng `2.1.354`; tên khác trả None.
+fn version_key(name: &str) -> Option<Vec<u64>> {
+    let parts: Option<Vec<u64>> = name.trim_end_matches(".exe").split('.').map(|p| p.parse().ok()).collect();
+    parts.filter(|p| p.len() >= 2)
+}
+
+/// Trình cài của Claude Code giữ mỗi phiên bản một file vài trăm MB. Giữ bản mới nhất.
+fn old_claude_versions(r: &Roots, out: &mut Vec<CatalogEntry>) {
+    let dir = r.home.join(".local/share/claude/versions");
+    let mut versions: Vec<(Vec<u64>, PathBuf)> = std::fs::read_dir(&dir)
+        .map(|it| it.flatten().filter_map(|e| Some((version_key(&e.file_name().to_string_lossy())?, e.path()))).collect())
+        .unwrap_or_default();
+    versions.sort();
+    versions.pop();
+    let old: Vec<PathBuf> = versions.into_iter().map(|(_, p)| p).collect();
+    if old.is_empty() {
+        return;
+    }
+    let label = Text::new("Claude Code — phiên bản cũ", "Claude Code — old versions");
+    let note = Text::new("Các bản đã được thay thế; bản mới nhất được giữ. Phiên đang mở bằng bản cũ sẽ bị khoá và bỏ qua.", "Superseded versions; the newest one is kept. A version still in use is locked and skipped.");
+    out.extend(make_entry(r, "claude-old-versions", "ai", label, note, dir, old, Safety::Safe, false));
 }
 
 #[cfg(test)]
@@ -434,5 +506,12 @@ mod tests {
         assert_eq!(slug("Profile 2"), "profile-2");
         assert_eq!(slug("D:\\tmp-aio"), "d-tmp-aio");
         assert_eq!(slug("Cốc Cốc"), "c-c-c-c");
+    }
+
+    #[test]
+    fn versions_compare_as_numbers() {
+        assert!(version_key("2.1.99") < version_key("2.1.100"));
+        assert!(version_key("latest").is_none());
+        assert!(version_key("7").is_none());
     }
 }

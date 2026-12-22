@@ -3,9 +3,13 @@
 //! xoá thẳng đi từng file để một file kẹt không làm hỏng cả mục. Một mục có thể gồm
 //! nhiều thư mục (profile trình duyệt gom Cache, Code Cache, GPUCache…).
 
+use crate::disk_entries::file_facts;
+use crate::sizer::{cutoff, path_key};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct CleanItem {
@@ -13,6 +17,12 @@ pub struct CleanItem {
     pub paths: Vec<PathBuf>,
     /// true: xoá bên trong, giữ thư mục gốc. false: xoá cả thư mục gốc.
     pub keep_root: bool,
+    /// Thư mục con thuộc mục khác hoặc đang có app chạy bên trong: không đụng tới.
+    #[serde(default)]
+    pub excludes: Vec<PathBuf>,
+    /// Giữ file tạo/sửa trong ngần này giờ (thư mục tạm: có thể đang được dùng).
+    #[serde(default)]
+    pub min_age_hours: u32,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -21,6 +31,8 @@ pub struct CleanResult {
     pub freed: u64,
     pub removed: u64,
     pub skipped: u64,
+    /// Mục cố ý giữ lại theo quy tắc (còn mới, thuộc mục khác); không phải lỗi.
+    pub kept: u64,
     pub error: Option<String>,
 }
 
@@ -111,6 +123,14 @@ fn is_cleanable_system_cache(path: &Path) -> bool {
     })
 }
 
+/// Thư mục tạm hoặc phần còn lại sau nâng cấp Windows nằm ngay dưới gốc ổ (`D:\tmp`,
+/// `C:\Windows.old`). Danh mục liệt kê chúng nên phải dọn được; tên khác ở gốc ổ vẫn bị chặn.
+fn is_known_drive_root_temp(path: &Path) -> bool {
+    let at_root = path.is_absolute() && path.parent().is_some_and(|p| p.parent().is_none());
+    let named = path.file_name().is_some_and(|n| crate::catalog_dynamic::is_drive_root_temp_name(&n.to_string_lossy()));
+    at_root && named && !guard_lists().0.contains(&lower(path))
+}
+
 /// Đường dẫn không bao giờ được xoá dù UI gửi gì: gốc ổ đĩa và một cấp dưới gốc, thư mục
 /// Windows/Program Files/ProgramData, thư mục home và các thư mục con chuẩn, tool home
 /// (.cargo, .gradle, .claude…), app đã cài (Local\Programs, WindowsApps). Tất cả suy từ biến
@@ -120,7 +140,7 @@ pub(crate) fn is_protected(path: &Path) -> bool {
         return true;
     }
     // `is_root_like` chặn cả cây %SystemRoot%; chỉ các cache hệ thống trong danh mục được mở.
-    if is_root_like(path) && !is_cleanable_system_cache(path) {
+    if is_root_like(path) && !is_cleanable_system_cache(path) && !is_known_drive_root_temp(path) {
         return true;
     }
     let target = lower(path);
@@ -171,41 +191,132 @@ fn remove_file_retry(path: &Path) -> bool {
     fs::remove_file(path).is_ok()
 }
 
-/// Xoá thẳng một cây thư mục (không đi theo symlink/junction). Trả (freed, removed, skipped).
-fn remove_tree(path: &Path) -> (u64, u64, u64) {
-    let (mut freed, mut removed, mut skipped) = (0u64, 0u64, 0u64);
+/// Quy tắc giữ lại trong lúc xoá, trùng với quy tắc lúc đo (`sizer::Rules`).
+#[derive(Default)]
+struct Guard {
+    excludes: HashSet<String>,
+    cutoff: Option<u64>,
+}
+
+impl Guard {
+    fn of(item: &CleanItem) -> Guard {
+        Guard { excludes: item.excludes.iter().map(|p| path_key(p)).collect(), cutoff: cutoff(item.min_age_hours) }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.excludes.is_empty() && self.cutoff.is_none()
+    }
+
+    fn excluded(&self, path: &Path) -> bool {
+        !self.excludes.is_empty() && self.excludes.contains(&path_key(path))
+    }
+
+    fn too_recent(&self, meta: &fs::Metadata) -> bool {
+        let secs = |t: std::io::Result<SystemTime>| t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+        self.cutoff.is_some_and(|c| secs(meta.created()).max(secs(meta.modified())) > c)
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Tally {
+    freed: u64,
+    removed: u64,
+    skipped: u64,
+    kept: u64,
+}
+
+impl Tally {
+    fn add(&mut self, o: Tally) {
+        self.freed += o.freed;
+        self.removed += o.removed;
+        self.skipped += o.skipped;
+        self.kept += o.kept;
+    }
+}
+
+/// Xoá thẳng một cây thư mục (không đi theo symlink/junction).
+fn remove_tree(path: &Path, guard: &Guard) -> Tally {
+    let skipped = Tally { skipped: 1, ..Tally::default() };
+    let kept = Tally { kept: 1, ..Tally::default() };
     let meta = match fs::symlink_metadata(path) {
         Ok(m) => m,
-        Err(_) => return (0, 0, 1),
+        Err(_) => return skipped,
     };
+    if guard.excluded(path) {
+        return kept;
+    }
+    let recent = guard.too_recent(&meta);
     if meta.file_type().is_symlink() {
+        if recent {
+            return kept;
+        }
         // Junction/symlink: chỉ bỏ liên kết, không đụng đích. Junction thư mục cần remove_dir.
         let ok = fs::remove_dir(path).is_ok() || remove_file_retry(path);
-        return if ok { (0, 1, 0) } else { (0, 0, 1) };
+        return if ok { Tally { removed: 1, ..Tally::default() } } else { skipped };
     }
     if !meta.is_dir() {
-        let len = meta.len();
-        return if remove_file_retry(path) { (len, 1, 0) } else { (0, 0, 1) };
+        if recent {
+            return kept;
+        }
+        // Ổ chỉ trống thêm khi tên cuối cùng của file mất đi; hỏi trước khi xoá.
+        let freed = match file_facts(path) {
+            Some(f) if f.links > 1 => 0,
+            Some(f) => f.allocated,
+            None => meta.len(),
+        };
+        return if remove_file_retry(path) { Tally { freed, removed: 1, ..Tally::default() } } else { skipped };
     }
     let entries = match fs::read_dir(path) {
         Ok(it) => it,
-        Err(_) => return (0, 0, 1),
+        Err(_) => return skipped,
     };
+    let mut t = Tally::default();
     for entry in entries.flatten() {
-        let (f, r, s) = remove_tree(&entry.path());
-        freed += f;
-        removed += r;
-        skipped += s;
+        t.add(remove_tree(&entry.path(), guard));
     }
-    if skipped == 0 {
+    if t.skipped == 0 && t.kept == 0 {
+        if recent {
+            // Thư mục vừa tạo, app có thể sắp ghi vào.
+            t.kept += 1;
+            return t;
+        }
         clear_readonly(path);
         if fs::remove_dir(path).is_ok() {
-            removed += 1;
+            t.removed += 1;
         } else {
-            skipped += 1;
+            t.skipped += 1;
         }
     }
-    (freed, removed, skipped)
+    t
+}
+
+/// Thùng rác nhận nguyên thư mục, nên phải tách ra những cây con không chứa gì cần giữ.
+/// Trả true khi cả `path` xoá được; nếu không, các phần xoá được nằm trong `out`.
+fn split_removable(path: &Path, guard: &Guard, out: &mut Vec<PathBuf>, kept: &mut u64) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else { return false };
+    if guard.excluded(path) {
+        *kept += 1;
+        return false;
+    }
+    let recent = guard.too_recent(&meta);
+    if !meta.is_dir() || meta.file_type().is_symlink() {
+        *kept += recent as u64;
+        return !recent;
+    }
+    let mut whole = fs::read_dir(path).is_ok();
+    let mut free = Vec::new();
+    for c in children(path) {
+        if split_removable(&c, guard, out, kept) {
+            free.push(c);
+        } else {
+            whole = false;
+        }
+    }
+    if whole && !recent {
+        return true;
+    }
+    out.extend(free);
+    false
 }
 
 fn children(path: &Path) -> Vec<PathBuf> {
@@ -227,12 +338,12 @@ fn trash_size(t: &Path) -> u64 {
     match fs::symlink_metadata(t) {
         Ok(m) if m.file_type().is_symlink() => 0,
         Ok(m) if m.is_dir() => crate::sizer::dir_stats(t, &std::sync::atomic::AtomicBool::new(false)).bytes,
-        Ok(m) => m.len(),
+        Ok(m) => file_facts(t).map(|f| f.allocated).unwrap_or(m.len()),
         Err(_) => 0,
     }
 }
 
-fn clean_path(root: &Path, keep_root: bool, to_trash: bool, res: &mut CleanResult) {
+fn clean_path(root: &Path, keep_root: bool, guard: &Guard, to_trash: bool, res: &mut CleanResult) {
     if is_protected(root) {
         res.error = Some("protected".into());
         return;
@@ -240,12 +351,21 @@ fn clean_path(root: &Path, keep_root: bool, to_trash: bool, res: &mut CleanResul
     if !root.exists() {
         return;
     }
-    let (targets, refused) = drop_protected(if keep_root { children(root) } else { vec![root.to_path_buf()] });
+    let (mut targets, refused) = drop_protected(if keep_root { children(root) } else { vec![root.to_path_buf()] });
     if refused > 0 {
         res.skipped += refused;
         res.error.get_or_insert_with(|| "protected".into());
     }
     if to_trash {
+        if !guard.is_empty() {
+            let mut parts = Vec::new();
+            for t in targets {
+                if split_removable(&t, guard, &mut parts, &mut res.kept) {
+                    parts.push(t);
+                }
+            }
+            targets = parts;
+        }
         for t in &targets {
             let size = trash_size(t);
             match trash::delete(t) {
@@ -263,17 +383,18 @@ fn clean_path(root: &Path, keep_root: bool, to_trash: bool, res: &mut CleanResul
         }
     } else {
         for t in &targets {
-            let (f, r, s) = remove_tree(t);
-            res.freed += f;
-            res.removed += r;
-            res.skipped += s;
+            let t = remove_tree(t, guard);
+            res.freed += t.freed;
+            res.removed += t.removed;
+            res.skipped += t.skipped;
+            res.kept += t.kept;
         }
     }
 }
 
 /// Dọn một mục. `error` là mã ngắn để UI dịch: "protected", "missing", "skipped", "trash: …".
 pub fn clean_one(item: &CleanItem, to_trash: bool) -> CleanResult {
-    let mut res = CleanResult { id: item.id.clone(), freed: 0, removed: 0, skipped: 0, error: None };
+    let mut res = CleanResult { id: item.id.clone(), freed: 0, removed: 0, skipped: 0, kept: 0, error: None };
     if item.paths.iter().any(|p| is_protected(p)) {
         res.error = Some("protected".into());
         return res;
@@ -282,8 +403,9 @@ pub fn clean_one(item: &CleanItem, to_trash: bool) -> CleanResult {
         res.error = Some("missing".into());
         return res;
     }
+    let guard = Guard::of(item);
     for p in &item.paths {
-        clean_path(p, item.keep_root, to_trash, &mut res);
+        clean_path(p, item.keep_root, &guard, to_trash, &mut res);
     }
     if res.skipped > 0 && res.error.is_none() {
         res.error = Some("skipped".into());
@@ -295,13 +417,16 @@ pub fn clean_one(item: &CleanItem, to_trash: bool) -> CleanResult {
 mod tests {
     use super::*;
 
-    /// Cây mẫu: root/a.txt (5B), root/sub/b.bin (1000B, read-only), root/sub/deep/c (3B).
+    /// Dung lượng cấp phát của b.bin; hai file nhỏ còn lại chiếm 0 hoặc một cluster tuỳ ổ.
+    const B: u64 = 65_536;
+
+    /// Cây mẫu: root/a.txt (5B), root/sub/b.bin (64 KB, read-only), root/sub/deep/c (3B).
     fn make_tree(name: &str) -> PathBuf {
         let root = std::env::temp_dir().join(format!("slclean-test-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("sub/deep")).unwrap();
         fs::write(root.join("a.txt"), b"hello").unwrap();
-        fs::write(root.join("sub/b.bin"), vec![0u8; 1000]).unwrap();
+        fs::write(root.join("sub/b.bin"), vec![0u8; B as usize]).unwrap();
         let mut p = fs::metadata(root.join("sub/b.bin")).unwrap().permissions();
         p.set_readonly(true);
         fs::set_permissions(root.join("sub/b.bin"), p).unwrap();
@@ -310,14 +435,16 @@ mod tests {
     }
 
     fn item(paths: Vec<PathBuf>, keep_root: bool) -> CleanItem {
-        CleanItem { id: "t".into(), paths, keep_root }
+        CleanItem { id: "t".into(), paths, keep_root, excludes: vec![], min_age_hours: 0 }
     }
 
     #[test]
     fn keep_root_empties_folder_but_leaves_it() {
         let root = make_tree("keep");
+        let before = trash_size(&root);
         let res = clean_one(&item(vec![root.clone()], true), false);
-        assert_eq!(res.freed, 1008, "{res:?}");
+        assert_eq!(res.freed, before, "{res:?}");
+        assert!(res.freed >= B, "{res:?}");
         assert_eq!(res.skipped, 0, "{res:?}");
         assert!(res.error.is_none(), "{res:?}");
         assert!(root.exists());
@@ -328,8 +455,10 @@ mod tests {
     #[test]
     fn full_delete_removes_root_too() {
         let root = make_tree("full");
+        let before = trash_size(&root);
         let res = clean_one(&item(vec![root.clone()], false), false);
-        assert_eq!(res.freed, 1008, "{res:?}");
+        assert_eq!(res.freed, before, "{res:?}");
+        assert!(res.freed >= B, "{res:?}");
         assert!(!root.exists());
     }
 
@@ -338,10 +467,92 @@ mod tests {
         let a = make_tree("multi-a");
         let b = make_tree("multi-b");
         let res = clean_one(&item(vec![a.clone(), b.clone()], true), false);
-        assert_eq!(res.freed, 2016, "{res:?}");
+        assert!(res.freed >= 2 * B, "{res:?}");
         assert!(a.exists() && b.exists());
         let _ = fs::remove_dir_all(&a);
         let _ = fs::remove_dir_all(&b);
+    }
+
+    fn age(path: &Path, days: u64) {
+        let then = SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+        let times = fs::FileTimes::new().set_modified(then);
+        #[cfg(windows)]
+        let times = std::os::windows::fs::FileTimesExt::set_created(times, then);
+        let mut o = fs::File::options();
+        o.write(true);
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::custom_flags(&mut o, 0x0200_0000);
+        o.open(path).unwrap().set_times(times).unwrap();
+    }
+
+    /// Thư mục tạm giả: old/x cũ, mix có một file cũ và một file mới, other là mục khác.
+    fn temp_like(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("slclean-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for d in ["old", "mix", "other"] {
+            fs::create_dir_all(root.join(d)).unwrap();
+        }
+        for f in ["old/x", "mix/stale", "mix/fresh", "other/y"] {
+            fs::write(root.join(f), vec![0u8; B as usize]).unwrap();
+        }
+        for p in ["old/x", "mix/stale", "other/y", "old", "mix", "other"] {
+            age(&root.join(p), 3);
+        }
+        root
+    }
+
+    #[test]
+    fn recent_files_and_nested_entries_survive() {
+        let root = temp_like("guard");
+        let it = CleanItem { id: "t".into(), paths: vec![root.clone()], keep_root: true, excludes: vec![root.join("OTHER")], min_age_hours: 24 };
+        let rules = crate::sizer::Rules { excludes: &it.excludes, min_age_hours: 24, check_links: false };
+        let promised = crate::sizer::measure(&root, &rules, &std::sync::atomic::AtomicBool::new(false), |_| {});
+        let res = clean_one(&it, false);
+        assert_eq!(res.freed, 2 * B, "{res:?}");
+        assert_eq!(res.freed, promised.bytes, "the scan must promise exactly what cleaning frees");
+        assert!(res.error.is_none() && res.kept > 0, "{res:?}");
+        assert!(!root.join("old").exists() && !root.join("mix/stale").exists());
+        assert!(root.join("mix/fresh").exists() && root.join("other/y").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn trash_mode_splits_around_what_must_stay() {
+        let root = temp_like("split");
+        let guard = Guard { excludes: [path_key(&root.join("other"))].into(), cutoff: cutoff(24) };
+        let (mut parts, mut kept) = (Vec::new(), 0);
+        for c in children(&root) {
+            if split_removable(&c, &guard, &mut parts, &mut kept) {
+                parts.push(c);
+            }
+        }
+        parts.sort();
+        assert_eq!(parts, vec![root.join("mix").join("stale"), root.join("old")]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn deleting_one_hard_link_frees_nothing() {
+        let root = std::env::temp_dir().join(format!("slclean-test-link-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("store")).unwrap();
+        fs::write(root.join("used"), vec![0u8; B as usize]).unwrap();
+        fs::hard_link(root.join("used"), root.join("store/pkg")).unwrap();
+        let res = clean_one(&item(vec![root.join("store")], true), false);
+        assert_eq!((res.freed, res.removed), (0, 1), "{res:?}");
+        assert!(root.join("used").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_known_temp_names_are_cleanable_at_a_drive_root() {
+        for ok in [r"D:\tmp", r"C:\Windows.old", r"C:\$WINDOWS.~BT", r"D:\tmp\x"] {
+            assert!(!is_protected(Path::new(ok)), "{ok}");
+        }
+        for no in [r"D:\Project", r"C:\Users", r"D:\", r"C:\$Recycle.Bin", r"C:\System Volume Information"] {
+            assert!(is_protected(Path::new(no)), "{no}");
+        }
     }
 
     #[cfg(windows)]
@@ -384,7 +595,7 @@ mod tests {
             .unwrap_or(false);
         if ok {
             assert_eq!(trash_size(&link), 0);
-            assert!(trash_size(&root) >= 1008);
+            assert!(trash_size(&root) >= B);
             fs::remove_dir(&link).unwrap();
         }
         let _ = fs::remove_dir_all(&root);

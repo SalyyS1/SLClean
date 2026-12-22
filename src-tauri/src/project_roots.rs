@@ -29,6 +29,13 @@ const HOME_BLOCK: &[&str] = &[
     "music", "videos", "pictures", "3d objects", "ntuser.dat",
 ];
 
+/// Nơi các công cụ AI đặt dự án ngay trong thư mục `.x` của chúng. Thư mục `.x` nói chung không
+/// quét, nhưng dự án ở đây build ra hàng GB như mọi dự án khác.
+const AGENT_WORKSPACES: &[&str] = &[
+    ".gemini/antigravity/scratch", ".gemini/antigravity/playground", ".gemini/antigravity/worktrees", ".codex/worktrees",
+    ".claude/worktrees", ".cursor/worktrees", ".windsurf/worktrees",
+];
+
 pub fn is_blocked_root_child(name: &str, at_drive_root: bool) -> bool {
     let n = name.to_ascii_lowercase();
     if n.starts_with("onedrive") {
@@ -41,6 +48,11 @@ pub fn is_blocked_root_child(name: &str, at_drive_root: bool) -> bool {
     }
 }
 
+/// Cùng đường dẫn với dấu phân cách của hệ điều hành; bảng quy tắc viết `/` cho dễ đọc.
+pub fn native(p: &Path) -> PathBuf {
+    p.components().collect()
+}
+
 pub fn is_under(path: &Path, prefix: &Path) -> bool {
     let p = lower(path).replace('/', "\\");
     let pre = lower(prefix).replace('/', "\\");
@@ -48,10 +60,11 @@ pub fn is_under(path: &Path, prefix: &Path) -> bool {
     p == pre || p.starts_with(&format!("{pre}\\"))
 }
 
-/// Gốc tự phát hiện: mọi ổ đĩa cố định và thư mục home.
+/// Gốc tự phát hiện: mọi ổ đĩa cố định, thư mục home và chỗ làm việc của các công cụ AI.
 pub fn discovered_roots(r: &Roots) -> Vec<PathBuf> {
     let mut roots = r.drives.clone();
     roots.push(r.home.clone());
+    roots.extend(AGENT_WORKSPACES.iter().map(|w| native(&r.home.join(w))).filter(|p| p.is_dir()));
     roots
 }
 
