@@ -30,6 +30,17 @@ pub fn dir_stats_with(root: &Path, cancel: &AtomicBool, mut on_progress: impl Fn
     if cancel.load(Ordering::Relaxed) {
         return stats;
     }
+    // Mục danh mục có thể là một file lẻ (MEMORY.DMP): đếm chính nó. Symlink thì bỏ như bên dưới.
+    if let Ok(m) = fs::symlink_metadata(root) {
+        if m.file_type().is_symlink() {
+            return stats;
+        }
+        if m.is_file() {
+            stats.bytes = m.len();
+            stats.files = 1;
+            return stats;
+        }
+    }
     let mut stack = vec![root.to_path_buf()];
     let mut since_report = 0u64;
     while let Some(dir) = stack.pop() {

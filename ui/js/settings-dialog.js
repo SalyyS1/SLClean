@@ -44,6 +44,8 @@ function renderSettings() {
   $("#set-trash").checked = !!draft.to_trash;
   const simpleBox = $("#set-simple");
   if (simpleBox) simpleBox.checked = !!draft.simple_mode;
+  const updBox = $("#set-update-check");
+  if (updBox) updBox.checked = !draft.skip_update_check_on_launch;
   const budgetBox = $("#set-budget-gb");
   if (budgetBox) budgetBox.value = draft.free_space_budget_gb != null ? String(draft.free_space_budget_gb) : "";
 }
@@ -61,6 +63,7 @@ async function openSettings() {
     to_trash: !!s.to_trash,
     simple_mode: !!s.simple_mode,
     free_space_budget_gb: s.free_space_budget_gb ?? null,
+    skip_update_check_on_launch: !!s.skip_update_check_on_launch,
   };
   rootsInfo = r;
   renderSettings();
@@ -71,8 +74,8 @@ async function openSettings() {
       const redundant = (audit.redundant_exclusions || []).length;
       badge.hidden = false;
       badge.textContent = audit.healthy
-        ? `Settings check: OK (${audit.extra_root_count} extra, ${audit.excluded_root_count} excluded)`
-        : `Settings check: ${missing} missing path(s), ${redundant} redundant exclusion(s) — review lists above.`;
+        ? t("settings.auditOk", { extra: audit.extra_root_count, excluded: audit.excluded_root_count })
+        : t("settings.auditIssues", { missing, redundant });
     } else {
       badge.hidden = true;
     }
@@ -110,6 +113,9 @@ for (const r of document.querySelectorAll('input[name="lang"]')) {
 $("#set-trash").addEventListener("change", (e) => { draft.to_trash = e.target.checked; });
 if ($("#set-simple")) {
   $("#set-simple").addEventListener("change", (e) => { draft.simple_mode = e.target.checked; });
+}
+if ($("#set-update-check")) {
+  $("#set-update-check").addEventListener("change", (e) => { draft.skip_update_check_on_launch = !e.target.checked; });
 }
 if ($("#set-budget-gb")) {
   $("#set-budget-gb").addEventListener("input", (e) => {

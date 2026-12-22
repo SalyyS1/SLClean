@@ -231,7 +231,7 @@ if ($("#btn-ledger-csv")) {
     }
     if (typeof downloadBlob === "function") {
       downloadBlob("slclean-clean-ledger.csv", "text/csv;charset=utf-8", lines.join("\n"));
-      toast("Exported slclean-clean-ledger.csv");
+      toast(t("exp.ledgerCsvDone"));
     }
   });
 }
