@@ -3,6 +3,7 @@
   --bg: #f3f5f2;
   --panel: #ffffff;
   --sunken: #eaeeea;
+  --raised: #ffffff;
   --ink: #16201c;
   --muted: #5b6963;
   --line: #dfe5e0;
@@ -20,11 +21,12 @@
 
 :root[data-theme="dark"] {
   --bg: #101614;
-  --panel: #171f1c;
+  --panel: #18211d;
   --sunken: #212b27;
+  --raised: #3a4943;
   --ink: #e5ebe7;
-  --muted: #94a39c;
-  --line: #26312c;
+  --muted: #9aa9a2;
+  --line: #2a3631;
   --accent: #6ccaa2;
   --accent-hover: #86d9b5;
   --on-accent: #0c1914;

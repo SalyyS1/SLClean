@@ -7,6 +7,8 @@ export const STRINGS = {
   "expand": ["Xem {name}", "Show {name}"],
   "show.n": ["Hiện {n} mục", "Show {n} items"],
 
+  "nav.toDark": ["Chuyển sang nền tối", "Switch to dark"],
+  "nav.toLight": ["Chuyển sang nền sáng", "Switch to light"],
   "nav.label": ["Điều hướng", "Navigation"],
   "nav.clean": ["Dọn dẹp", "Clean"],
   "nav.storage": ["Dung lượng", "Storage"],

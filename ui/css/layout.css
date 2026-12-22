@@ -20,6 +20,8 @@ h1, h2, h3, p { margin: 0; font-size: inherit; }
 .side { display: flex; flex-direction: column; gap: 2px; padding: 20px 12px 14px; border-right: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 20px; font-weight: 600; font-size: 15px; }
 .brand img { width: 26px; height: 26px; border-radius: 7px; }
+.brand .theme { display: grid; place-items: center; width: 30px; height: 30px; margin-left: auto; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.brand .theme:hover { color: var(--ink); background: var(--sunken); }
 .nav {
   display: flex; align-items: center; gap: 11px; padding: 9px 10px; border: 0; border-radius: 8px;
   background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer;

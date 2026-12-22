@@ -1,7 +1,7 @@
 import { call, env } from "./backend.js";
 import { h, icon } from "./dom.js";
 import { setLanguage, t } from "./i18n.js";
-import { applyTheme } from "./theme.js";
+import { applyTheme, isDark, onThemeChange } from "./theme.js";
 import * as clean from "./clean/screen.js";
 import { showStorage } from "./storage/screen.js";
 import { showApps } from "./apps/screen.js";
@@ -19,10 +19,15 @@ function navButton(id) {
     icon(id), t(`nav.${id}`), id === "settings" && env.update?.update_available && h("span", { class: "dot", title: t("set.updateReady") }));
 }
 
+function themeButton() {
+  const label = t(isDark() ? "nav.toLight" : "nav.toDark");
+  return h("button", { type: "button", class: "theme", "data-key": "theme", title: label, "aria-label": label, onclick: () => applyTheme(isDark() ? "light" : "dark") }, icon(isDark() ? "sun" : "moon", 17));
+}
+
 function paintSide() {
   side.setAttribute("aria-label", t("nav.label"));
   side.replaceChildren(
-    h("div", { class: "brand" }, h("img", { src: "brand/app-icon-128.png", alt: "" }), "SLClean"),
+    h("div", { class: "brand" }, h("img", { src: "brand/app-icon-128.png", alt: "" }), "SLClean", themeButton()),
     ...["clean", "storage", "apps", "tools"].map(navButton),
     h("div", { class: "gap" }),
     ...["log", "settings"].map(navButton));
@@ -33,6 +38,13 @@ export function go(id) {
   paintSide();
   SCREENS[id](stage, go);
 }
+
+onThemeChange(() => {
+  const focused = document.activeElement?.dataset?.key === "theme";
+  paintSide();
+  if (focused) side.querySelector(".theme").focus();
+  if (current === "settings") showSettings(stage, go);
+});
 
 async function boot() {
   applyTheme();

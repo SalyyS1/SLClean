@@ -171,11 +171,16 @@ async function tools() {
 async function logAndSettings() {
   const page = await open();
   await go(page, "log");
-  await page.waitForSelector(".row:has-text('Rem')");
+  await page.waitForSelector(".row:has-text('game')");
   await shot(page, "log");
   await go(page, "settings");
   await page.waitForSelector("text=thư mục này không còn");
   await shot(page, "settings");
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  await page.click('[data-key="theme"]');
+  ok((await theme()) === "dark" && (await page.getAttribute('[data-key="seg-dark"]', "aria-pressed")) !== "false", "one click switches to dark");
+  await page.click('[data-key="theme"]');
+  ok((await theme()) === "light", "and back to light");
   await page.click('[data-key="seg-dark"]');
   ok(await page.evaluate(() => document.documentElement.dataset.theme === "dark"), "the theme can be fixed");
   await page.click('[data-key="seg-en"]');
@@ -196,6 +201,11 @@ async function looks() {
   const dark = await open({ theme: "dark", lang: "en" });
   await scanned(dark);
   await shot(dark, "clean-dark-en");
+  for (const id of ["storage", "apps", "tools", "log", "settings"]) {
+    await go(dark, id);
+    await dark.waitForTimeout(400);
+    await shot(dark, `dark-${id}`);
+  }
   await dark.close();
   const small = await open({ width: 900, height: 600 });
   await scanned(small);
