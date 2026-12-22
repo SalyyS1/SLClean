@@ -1,10 +1,11 @@
 {
   "name": "slclean",
-  "version": "0.11.0",
+  "version": "0.80.0",
   "private": true,
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
+    "check:strings": "node scripts/check-ui-strings.mjs",
     "verify:ui": "node scripts/verify-ui-in-headless-chrome.mjs",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
