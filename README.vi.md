@@ -44,7 +44,7 @@ Lúc dọn app theo đúng các quy tắc này, xong thì báo từng ổ trốn
 
 ## Các màn hình khác
 
-- **Dung lượng**: thư mục theo kích thước, file trên 100 MB, file giống hệt nhau. File trùng luôn còn ít nhất một bản.
+- **Dung lượng**: thư mục theo kích thước, file trên 100 MB, file giống hệt nhau. Khi chạy với quyền quản trị, app đọc thẳng bảng file NTFS nên nhanh hơn và thấy cả thư mục bị chặn. File trùng luôn còn ít nhất một bản.
 - **Ứng dụng**: gỡ một hoặc nhiều app, tìm thư mục app đã gỡ để lại, cập nhật qua winget.
 - **Công cụ**: mục khởi động, bộ nhớ, tinh chỉnh Windows bật tắt được, app nào đang giữ file, và các phiên AI.
 - **Nhật ký**: các lần dọn, thứ gì phình ra giữa hai lần quét, báo cáo HTML và CSV.

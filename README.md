@@ -44,7 +44,7 @@ Cleaning follows the same rules, and afterwards you see how much free space each
 
 ## The other screens
 
-- **Storage**: folders by size, files over 100 MB, and identical files. At least one copy of a duplicate always stays.
+- **Storage**: folders by size, files over 100 MB, and identical files. Run as administrator, it reads the NTFS file table directly, which is faster and includes restricted folders. At least one copy of a duplicate always stays.
 - **Apps**: uninstall one or many, find folders left by removed apps, update through winget.
 - **Tools**: startup entries, memory, reversible Windows tweaks, which app is holding a file, and your AI sessions.
 - **History**: past clean-ups, what grew between two scans, HTML and CSV reports.
