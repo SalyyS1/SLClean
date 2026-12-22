@@ -105,7 +105,7 @@ impl Roots {
             home: dirs::home_dir()?,
             local: dirs::cache_dir()?,
             roaming: dirs::config_dir()?,
-            temp: std::env::temp_dir(),
+            temp: temp_dir(),
             system_root,
             system_drive,
             program_data,
@@ -127,6 +127,11 @@ impl Roots {
             None => false,
         }
     }
+}
+
+/// Thư mục tạm của người dùng ở dạng đầy đủ, để so được với các đường dẫn khác.
+pub fn temp_dir() -> PathBuf {
+    crate::disk_entries::long_path(&std::env::temp_dir())
 }
 
 pub fn lower(p: &Path) -> String {

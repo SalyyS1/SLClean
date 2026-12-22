@@ -1,4 +1,5 @@
 import { call, env, saveSettings } from "./backend.js";
+import { rescan } from "./clean/model.js";
 import { h } from "./dom.js";
 import { language, setLanguage, t } from "./i18n.js";
 import { frame, titleRow } from "./screen.js";
@@ -11,7 +12,9 @@ export async function showSettings(stage, go) {
   let updating = false;
 
   const save = async (patch) => {
+    const before = env.rootsVersion;
     await attempt(saveSettings(patch));
+    if (env.rootsVersion !== before) rescan();
     audit = await call("audit_current_settings").catch(() => null);
     paint();
   };

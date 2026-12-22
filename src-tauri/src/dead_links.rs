@@ -95,6 +95,8 @@ pub fn scan(roots: &[PathBuf], max_depth: usize) -> HygieneReport {
             walk_hygiene(root, 0, max_depth.clamp(1, 8), &mut findings);
         }
     }
+    let left_alone = crate::settings::load_offline().excluded_roots;
+    findings.retain(|f| !left_alone.iter().any(|ex| crate::project_roots::is_under(&f.path, ex)));
     findings.sort_by(|a, b| a.path.cmp(&b.path));
     let empty_dir_count = findings
         .iter()

@@ -45,7 +45,7 @@ impl DiskEntry {
 }
 
 #[cfg(windows)]
-pub use win::{delete_file, file_facts, list};
+pub use win::{delete_file, file_facts, list, long_path};
 
 #[cfg(windows)]
 mod win {
@@ -81,9 +81,24 @@ mod win {
         fn CreateFileW(name: *const u16, access: u32, share: u32, sec: *const c_void, disp: u32, flags: u32, tmpl: Handle) -> Handle;
         fn GetFileInformationByHandleEx(h: Handle, class: u32, buf: *mut c_void, size: u32) -> i32;
         fn SetFileInformationByHandle(h: Handle, class: u32, buf: *const c_void, size: u32) -> i32;
+        fn GetLongPathNameW(short: *const u16, long: *mut u16, len: u32) -> u32;
         fn GetModuleHandleW(name: *const u16) -> isize;
         fn GetProcAddress(module: isize, name: *const u8) -> *const c_void;
         fn CloseHandle(h: Handle) -> i32;
+    }
+
+    /// Dạng đầy đủ của đường dẫn viết tắt kiểu `C:\Users\NGUYEN~1`. Windows hay đặt `%TEMP%` như
+    /// vậy khi tên người dùng dài hoặc có dấu cách, làm mọi phép so đường dẫn trượt. Không đổi được
+    /// thì trả nguyên.
+    pub fn long_path(path: &Path) -> std::path::PathBuf {
+        let short: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let mut buf = vec![0u16; 1024];
+        // SAFETY: `short` kết thúc bằng 0; vùng đệm thuộc về ta và đúng độ dài đã báo.
+        let n = unsafe { GetLongPathNameW(short.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+        if n == 0 || n >= buf.len() {
+            return path.to_path_buf();
+        }
+        OsString::from_wide(&buf[..n]).into()
     }
 
     type InfoByName = unsafe extern "system" fn(*const u16, u32, *mut c_void, u32) -> i32;
@@ -250,6 +265,11 @@ mod win {
 }
 
 #[cfg(not(windows))]
+pub fn long_path(path: &Path) -> std::path::PathBuf {
+    path.to_path_buf()
+}
+
+#[cfg(not(windows))]
 pub fn delete_file(path: &Path) -> Option<FileFacts> {
     let facts = file_facts(path)?;
     std::fs::remove_file(path).ok().map(|_| facts)
@@ -285,6 +305,17 @@ pub fn file_facts(path: &Path) -> Option<FileFacts> {
 mod tests {
     use super::*;
     use std::fs;
+
+    /// Tên tắt đổi được sang tên đầy đủ; đường dẫn không tồn tại thì trả nguyên.
+    #[cfg(windows)]
+    #[test]
+    fn short_names_become_full_paths() {
+        if Path::new(r"C:\PROGRA~1").exists() {
+            assert_eq!(long_path(Path::new(r"C:\PROGRA~1")), Path::new(r"C:\Program Files"));
+        }
+        let missing = Path::new(r"C:\slclean-no-such-folder-8841");
+        assert_eq!(long_path(missing), missing);
+    }
 
     #[test]
     fn lists_names_sizes_and_shared_file_ids() {

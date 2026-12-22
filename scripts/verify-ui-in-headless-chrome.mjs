@@ -190,6 +190,26 @@ async function logAndSettings() {
   await page.close();
 }
 
+/** Thư mục vừa được thêm vào "không đụng tới" phải biến khỏi danh sách dọn mà không cần bấm quét lại. */
+async function leftAlone() {
+  for (const slow of [5, 150]) { // 150: thêm trong lúc lần quét đầu còn đang chạy
+    const page = await open({ slow, folder: "C:\\Users\\an\\AppData\\Local\\uv" });
+    if (slow === 5) await scanned(page);
+    await go(page, "settings");
+    await page.click('[data-key="add:excluded_roots"]');
+    await page.waitForSelector(".row:has-text('Local\\\\uv')");
+    await go(page, "clean");
+    await scanned(page);
+    ok((await calls(page, "scan_catalog")).length === 2, `excluding a folder scans once more (slow ${slow})`);
+    await page.click('[data-key="go"]');
+    await page.click('dialog [data-key="ok"], dialog .btn.main');
+    await page.waitForFunction(() => window.__calls.some(([c]) => c === "clean"));
+    const sent = (await calls(page, "clean"))[0].items.map((i) => i.id);
+    ok(sent.length > 3 && !sent.includes("uv-cache"), `an excluded folder is not sent for cleaning (slow ${slow}): ${sent}`);
+    await page.close();
+  }
+}
+
 async function looks() {
   const dark = await open({ theme: "dark", lang: "en" });
   await scanned(dark);
@@ -224,7 +244,7 @@ async function images() {
   }
 }
 
-const flows = { images, cleaning, storage, apps, tools, logAndSettings, looks };
+const flows = { images, cleaning, storage, apps, tools, logAndSettings, leftAlone, looks };
 await Promise.all(Object.entries(flows).map(([name, run]) => run().catch((e) => problems.push(`${name}: ${String(e).split("\n").slice(0, 3).join(" ")}`))));
 await browser.close();
 server.close();

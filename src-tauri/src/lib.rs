@@ -563,7 +563,8 @@ async fn scan_leftovers(app: AppHandle, state: State<'_, ScanState>) -> Result<V
         // Thư mục đã có mục riêng ở màn hình Dọn dẹp thì không nêu lần nữa.
         let listed: std::collections::HashSet<String> = catalog::existing_entries().iter().flat_map(|e| e.paths.iter().map(|p| catalog::lower(p))).collect();
         let mut list = leftovers::scan(&roots, &owners, &usage);
-        list.retain(|l| !listed.contains(&catalog::lower(&l.path)));
+        let left_alone = settings::load_offline().excluded_roots;
+        list.retain(|l| !listed.contains(&catalog::lower(&l.path)) && !left_alone.iter().any(|ex| project_roots::is_under(&l.path, ex)));
         let _ = app.emit("leftovers-list", &list);
         let targets = list.iter().map(|l| (l.id.clone(), l.path.clone())).collect();
         measure_dirs(&app, &cancel, "leftover-size", targets);

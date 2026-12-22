@@ -725,7 +725,7 @@ fn walk_test_junk(
                     "Chứa file sửa đổi chưa commit.",
                     "Contains uncommitted git modifications.",
                 )
-            } else if age_days >= stale_days {
+            } else if age_days >= stale_days && git == GitState::Clean {
                 (
                     "safe_delete",
                     91u8,
@@ -819,6 +819,13 @@ const DOCS_PROTECTED_EXTS: &[&str] = &[
 
 const DOCS_JUNK_FILE_EXTS: &[&str] = &["log", "jsonl", "tmp", "bak", "dmp", "hprof", "trace", "har"];
 
+/// Thư mục chỉ chứa đồ build/cache tạo lại được, không có file nào khác ở ngoài. Tên kiểu `test-`
+/// hay `demo-` chưa nói gì: người dùng cũng đặt vậy cho thư mục tài liệu của mình.
+fn only_rebuildable(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return false };
+    entries.flatten().all(|e| DOCS_DEV_ARTIFACT_MARKERS.contains(&e.file_name().to_string_lossy().as_ref()) && e.path().is_dir())
+}
+
 const DOCS_DEV_ARTIFACT_MARKERS: &[&str] = &[
     "node_modules",
     "target",
@@ -881,7 +888,10 @@ fn scan_documents_codex_junk(
             }
             let modified = modified_epoch(&path);
             let age_days = age_days_from(modified, now);
-            let (verdict, confidence) = if is_junk_ext || age_days >= stale_days {
+            // `.bak`, `.jsonl` và `.dmp` cũng là bản sao lưu cơ sở dữ liệu, tập dữ liệu, file xuất của
+            // người dùng: chỉ tên do công cụ đặt mới đủ để coi là rác.
+            let throwaway_ext = matches!(ext.as_str(), "log" | "tmp" | "hprof" | "trace" | "har");
+            let (verdict, confidence) = if age_days >= stale_days && (throwaway_ext || is_codex_test_file) {
                 ("safe_delete", 94u8)
             } else {
                 ("review", 72u8)
@@ -977,7 +987,7 @@ fn scan_documents_codex_junk(
                 "Xóa ngay có thể làm mất thay đổi code chưa lưu.",
                 "Deleting now may lose uncommitted edits.",
             )
-        } else if name_looks_codex_test && age_days >= stale_days {
+        } else if name_looks_codex_test && age_days >= stale_days && only_rebuildable(&path) {
             (
                 "safe_delete",
                 95u8,
@@ -1143,6 +1153,9 @@ pub fn scan_with_options(
         }
     }
 
+    let left_alone = crate::settings::load_offline().excluded_roots;
+    findings.retain(|f| !left_alone.iter().any(|ex| crate::project_roots::is_under(&f.path, ex)));
+
     // Sort: safe_delete first, then review, then keep; largest bytes first within each verdict.
     findings.sort_by(|a, b| {
         let rank = |v: &str| match v {
@@ -1220,7 +1233,7 @@ pub fn scan_default(extra_roots: &[PathBuf], stale_days: u64) -> AiJunkReport {
             }
         }
     }
-    let sys_temp = std::env::temp_dir();
+    let sys_temp = crate::catalog::temp_dir();
     if sys_temp.is_dir() {
         installer_dirs.push(sys_temp);
     }
@@ -1392,6 +1405,15 @@ mod tests {
         std::fs::write(docs.join("codex_debug.log"), "codex trace output").unwrap();
         std::fs::write(docs.join("MyImportantReport.docx"), "personal document").unwrap();
 
+        // 6. Things people make themselves that merely look like test junk: never "safe".
+        std::fs::create_dir_all(docs.join("Test-Prep 2025")).unwrap();
+        std::fs::write(docs.join("Test-Prep 2025/notes.docx"), "notes").unwrap();
+        for f in ["shop-db.bak", "training-data.jsonl", "oracle-export.dmp"] {
+            std::fs::write(docs.join(f), "my data").unwrap();
+        }
+        std::fs::create_dir_all(proj.join("packages/sandbox-runtime")).unwrap();
+        std::fs::write(proj.join("packages/sandbox-runtime/index.ts"), "export {}").unwrap();
+
         // Use future `now` (+20 days) so fresh files appear 20 days old (stale_days=7)
         let future_now = now_epoch() + 20 * 86_400;
         let rep = scan_with_options(
@@ -1412,6 +1434,11 @@ mod tests {
         assert!(rep.findings.iter().any(|f| f.category == "documents_junk" && f.name == "Documents/codex-test-runner" && f.verdict == "safe_delete" && f.rule_id == "SLC019"));
         assert!(rep.findings.iter().any(|f| f.category == "documents_junk" && f.name == "Documents/codex_debug.log" && f.verdict == "safe_delete"));
         assert!(!rep.findings.iter().any(|f| f.name.contains("MyImportantReport.docx")), "personal Office documents must NEVER be flagged");
+
+        for own in ["Test-Prep 2025", "shop-db.bak", "training-data.jsonl", "oracle-export.dmp", "sandbox-runtime"] {
+            let f = rep.findings.iter().find(|f| f.path.ends_with(own)).unwrap_or_else(|| panic!("{own} is listed"));
+            assert_eq!(f.verdict, "review", "{f:?}");
+        }
 
         let wt_item = rep.findings.iter().find(|f| f.category == "ai_worktree").expect("worktree finding");
         assert!(wt_item.git_dirty, "dirty worktree must be detected");

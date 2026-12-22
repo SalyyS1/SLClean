@@ -64,9 +64,12 @@ function resultNotice() {
   if (!r) return null;
   const lines = [h("p", {}, r.toTrash ? t("done.trashed", { size: size(r.freed) }) : t("done.freed", { size: size(r.freed) }))];
   for (const d of r.drives) lines.push(h("p", { class: "sub" }, t("done.drive", { mount: d.mount, before: size(d.before), after: size(d.after) })));
-  if (r.stuck.length) {
-    const names = r.stuck.slice(0, 3).map((s) => pick(s.item.label)).join(", ");
-    lines.push(h("p", { class: "sub" }, t("done.stuck", { n: r.stuck.length, names })));
+  const kept = r.stuck.filter((s) => s.error === "excluded");
+  if (kept.length) lines.push(h("p", { class: "sub" }, t("del.excluded", { n: kept.length })));
+  const stuck = r.stuck.filter((s) => s.error !== "excluded");
+  if (stuck.length) {
+    const names = stuck.slice(0, 3).map((s) => pick(s.item.label)).join(", ");
+    lines.push(h("p", { class: "sub" }, t("done.stuck", { n: stuck.length, names })));
   }
   if (r.error) lines.push(h("p", { class: "sub" }, errorText(r.error)));
   return h("div", { class: "notice" }, h("div", { class: "body" }, lines), button(t("ok"), () => ((m.last.result = null), m.touch()), "small"));

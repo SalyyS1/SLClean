@@ -152,7 +152,7 @@ impl Owners {
 }
 
 /// Gợi ý quyết định cho một thư mục thừa. Chỉ "safe_delete" khi mọi tín hiệu đều sạch: không
-/// exe ở bất kỳ cấp nào đã soi, Windows chưa từng thấy mở exe trong đó, không gì bên trong được
+/// exe hay save game ở bất kỳ cấp nào đã soi, Windows chưa từng thấy mở exe trong đó, không gì bên trong được
 /// ghi trong 30 ngày (Packages thì không cần chờ), và đã soi trọn thư mục.
 fn verdict_for(area: &str, p: &Probe, last_used: u64, age_days: u64) -> (String, Text) {
     if p.has_exe {
@@ -170,6 +170,15 @@ fn verdict_for(area: &str, p: &Probe, last_used: u64, age_days: u64) -> (String,
             Text::new(
                 "Thư mục quá lớn hoặc có phần không đọc được nên không soi trọn — XEM LẠI trước khi xoá.",
                 "Folder is too large or partly unreadable to inspect fully — REVIEW before deleting.",
+            ),
+        );
+    }
+    if p.has_saves || area == "locallow" {
+        return (
+            "review".to_string(),
+            Text::new(
+                "Có thể chứa màn chơi đã lưu của game đã gỡ. XEM LẠI trước khi xoá.",
+                "May hold saved games of a game you uninstalled. REVIEW before deleting.",
             ),
         );
     }
@@ -247,7 +256,9 @@ fn scan_area(base: &Path, area: &str, owners: &Owners, usage: &Usage, never: &[&
         let pr = probe(&dir);
         let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let age_days = idle_days(pr.newest, now);
-        let (verdict, reason) = verdict_for(area, &pr, last_used, age_days);
+        // LocalLow gần như chỉ có game Unity dùng, và là nơi chúng để save với tên file bất kỳ.
+        let low = base.file_name().is_some_and(|n| n.eq_ignore_ascii_case("LocalLow"));
+        let (verdict, reason) = verdict_for(if low { "locallow" } else { area }, &pr, last_used, age_days);
         let (modified, exe) = (pr.newest, pr.has_exe);
         out.push(Leftover {
             id: format!("left:{}", lower(&dir)),
@@ -328,12 +339,14 @@ mod tests {
 
     #[test]
     fn verdict_is_safe_only_when_every_signal_is_clean() {
-        let clean = Probe { has_exe: false, newest: 1, incomplete: false };
+        let clean = Probe { newest: 1, ..Probe::default() };
         assert_eq!(verdict_for("appdata", &clean, 0, 90).0, "safe_delete");
         assert_eq!(verdict_for("packages", &clean, 0, 0).0, "safe_delete");
         assert_eq!(verdict_for("appdata", &clean, 0, 5).0, "review", "recent write");
         assert_eq!(verdict_for("appdata", &clean, 1_700_000_000, 90).0, "review", "Windows saw an exe launched");
         assert_eq!(verdict_for("appdata", &Probe { has_exe: true, ..clean }, 0, 90).0, "review");
+        assert_eq!(verdict_for("appdata", &Probe { has_saves: true, ..clean }, 0, 90).0, "review", "saved games");
+        assert_eq!(verdict_for("locallow", &clean, 0, 90).0, "review", "Unity games save here under any name");
         assert_eq!(verdict_for("packages", &Probe { incomplete: true, ..clean }, 0, 90).0, "review");
     }
 

@@ -61,6 +61,15 @@ async function measureRecycleBin() {
   } else items.delete(RECYCLE);
 }
 
+let again = false;
+/** Quét lại vì danh sách thư mục vừa đổi; lần quét đang chạy dừng rồi làm lại từ đầu. */
+export function rescan() {
+  if (scan.cleaning) return;
+  if (!scan.running) return void runScan();
+  again = true;
+  stopScan();
+}
+
 export async function runScan() {
   if (scan.running) return;
   items.clear();
@@ -74,6 +83,10 @@ export async function runScan() {
     call("scan_artifacts").catch(() => {}).finally(() => (scan.building = false)),
   ]);
   Object.assign(scan, { running: false, finished: !scan.cancelled });
+  if (again) {
+    again = false;
+    return runScan();
+  }
   touch();
   if (scan.finished) {
     const snap = [...items.values()].filter((i) => i.bytes > 0 && i.id !== RECYCLE).map((i) => ({

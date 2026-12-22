@@ -95,6 +95,7 @@ export const STRINGS = {
   "del.directNote": ["Ổ trống ngay, không lấy lại được.", "Frees space right away and cannot be undone."],
   "del.done": ["Đã xoá {size}.", "Deleted {size}."],
   "del.trashed": ["Đã đưa {size} vào Thùng rác.", "Moved {size} to the Recycle Bin."],
+  "del.excluded": ["{n} mục nằm trong “Thư mục không đụng tới” nên được giữ nguyên.", "{n} items are inside “Folders to leave alone”, so they were kept."],
   "del.partial": ["Đã xử lý {size}. {n} mục chưa xoá hết vì đang được mở hoặc được bảo vệ.", "Handled {size}. {n} items were not fully deleted because they are open or protected."],
   "pick.count": ["{n} mục đã chọn, {size}", "{n} selected, {size}"],
   "pick.none": ["Bỏ chọn", "Clear"],
