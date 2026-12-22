@@ -34,8 +34,8 @@ const ok = (cond, what) => {
   if (!cond) problems.push(what);
 };
 
-async function open({ lang = "vi", theme = "light", width = 1180, height = 660, ...options } = {}) {
-  const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme });
+async function open({ lang = "vi", theme = "light", width = 1180, height = 660, deviceScaleFactor = 1, ...options } = {}) {
+  const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme, deviceScaleFactor });
   page.on("pageerror", (e) => problems.push(`page error: ${e}`));
   page.on("console", (m) => m.type() === "error" && !/404/.test(m.text()) && problems.push(`console: ${m.text()}`));
   await page.addInitScript(installFakeBackend, { lang, ...options });
@@ -191,13 +191,6 @@ async function logAndSettings() {
 }
 
 async function looks() {
-  // Hai ảnh trong README.
-  for (const lang of ["vi", "en"]) {
-    const page = await open({ lang, height: 720 });
-    await scanned(page);
-    await shot(page, `readme-${lang}`);
-    await page.close();
-  }
   const dark = await open({ theme: "dark", lang: "en" });
   await scanned(dark);
   await shot(dark, "clean-dark-en");
@@ -218,7 +211,20 @@ async function looks() {
   await small.close();
 }
 
-const flows = { cleaning, storage, apps, tools, logAndSettings, looks };
+/** Ảnh cho README và trang giới thiệu, chỉ chụp lại khi chạy với `--images`. */
+async function images() {
+  if (!process.argv.includes("--images")) return;
+  for (const lang of ["vi", "en"]) {
+    for (const theme of ["light", "dark"]) {
+      const page = await open({ lang, theme, height: 720, deviceScaleFactor: 2 });
+      await scanned(page);
+      await page.screenshot({ path: path.join(here, "..", "docs", "img", `clean-${lang}-${theme}.png`) });
+      await page.close();
+    }
+  }
+}
+
+const flows = { images, cleaning, storage, apps, tools, logAndSettings, looks };
 await Promise.all(Object.entries(flows).map(([name, run]) => run().catch((e) => problems.push(`${name}: ${String(e).split("\n").slice(0, 3).join(" ")}`))));
 await browser.close();
 server.close();

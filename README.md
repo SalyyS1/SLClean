@@ -4,7 +4,10 @@ A Windows cleaner for people who write code, play games and run AI tools on the 
 
 [Tiếng Việt](README.vi.md) · [Download](https://github.com/SalyyS1/SLClean/releases) · [Command line and CI](docs/cli-and-ci.md)
 
-![The Clean screen, shown with sample data](scripts/shots/readme-en.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/clean-en-dark.png">
+  <img src="docs/img/clean-en-light.png" alt="The Clean screen, shown with sample data">
+</picture>
 
 Open it and it starts scanning. You get one number, what can be removed right now without losing anything, and one button. If you care about the details, everything is listed underneath.
 
@@ -41,7 +44,7 @@ Cleaning follows the same rules, and afterwards you see how much free space each
 
 ## The other screens
 
-- **Storage**: folders by size, files over 100 MB, and identical files. At least one copy of a duplicate always stays.
+- **Storage**: folders by size, files over 100 MB, and identical files. Run as administrator, it reads the NTFS file table directly, which is faster and includes restricted folders. At least one copy of a duplicate always stays.
 - **Apps**: uninstall one or many, find folders left by removed apps, update through winget.
 - **Tools**: startup entries, memory, reversible Windows tweaks, which app is holding a file, and your AI sessions.
 - **History**: past clean-ups, what grew between two scans, HTML and CSV reports.

@@ -32,7 +32,8 @@ pub mod ledger;
 mod leftovers;
 pub mod mcp;
 pub mod memory_and_locks;
-pub mod parallel;
+pub mod ntfs_record;
+mod parallel;
 mod project_roots;
 pub mod projects;
 #[cfg(windows)]
@@ -52,6 +53,7 @@ mod sizer;
 mod speed_bench;
 mod tree_probe;
 mod tree_walk;
+mod volume_index;
 #[cfg(windows)]
 mod startup;
 pub mod startup_audit;

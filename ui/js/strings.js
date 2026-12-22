@@ -104,6 +104,7 @@ export const STRINGS = {
   "storage.files": ["File lớn", "Large files"],
   "storage.dupes": ["File trùng", "Duplicates"],
   "storage.scan": ["Quét ổ đĩa", "Scan drives"],
+  "storage.faster": ["Có quyền quản trị thì quét nhanh hơn và thấy cả thư mục bị chặn.", "With administrator rights the scan is faster and sees restricted folders."],
   "storage.reading": ["Đã đọc {files} file, {size}", "Read {files} files, {size}"],
   "folders.title": ["Cái gì đang chiếm ổ đĩa?", "What is using your drives?"],
   "folders.about": ["Quét mọi ổ một lần, rồi bấm vào từng thư mục để đi sâu dần.", "Scan every drive once, then click into folders to dig deeper."],

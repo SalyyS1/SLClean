@@ -2,6 +2,4 @@ node_modules/
 release/
 src-tauri/gen/
 src-tauri/target/
-scripts/shots/*.png
-!scripts/shots/readme-vi.png
-!scripts/shots/readme-en.png
+scripts/shots/

@@ -1,5 +1,5 @@
 // "Thư mục" và "File lớn" cùng đọc từ một lần quét ổ đĩa.
-import { call, on, reveal } from "../backend.js";
+import { call, env, on, reveal } from "../backend.js";
 import { h, onFrame } from "../dom.js";
 import { ago, baseName, number, parentOf, size, tidyPath } from "../format.js";
 import { t } from "../i18n.js";
@@ -41,7 +41,8 @@ function waiting(page, title, about) {
   }
   if (data.scan) return false;
   page.head();
-  page.list(empty(title, about, button(t("storage.scan"), start, "main")));
+  page.list(empty(title, about, button(t("storage.scan"), start, "main"),
+    !env.elevated && [t("storage.faster"), " ", link(t("admin.unlock"), () => attempt(call("relaunch_as_admin")))]));
   return true;
 }
 

@@ -45,8 +45,8 @@ export function section(title, about, sum, ...body) {
   return h("section", { class: "section" }, h("header", {}, h("h2", {}, title), about && h("p", {}, about), sum && h("span", { class: "sum" }, sum)), body);
 }
 
-export function empty(title, text, action) {
-  return h("div", { class: "empty" }, h("h2", {}, title), text && h("p", {}, text), action);
+export function empty(title, text, action, aside) {
+  return h("div", { class: "empty" }, h("h2", {}, title), text && h("p", {}, text), action, aside && h("p", { class: "aside" }, aside));
 }
 
 /** Vạch tiến trình; không biết phần trăm thì chạy qua lại. */

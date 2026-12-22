@@ -262,8 +262,9 @@ fn clean_path(root: &Path, keep_root: bool, guard: &Guard, to_trash: bool, res: 
     }
 }
 
-/// Đưa cả loạt vào Thùng rác bằng một thao tác, nhanh hơn nhiều so với từng thư mục một. Có lỗi
-/// thì làm lại riêng từng thứ còn sót để biết đích danh cái nào kẹt.
+/// Đưa cả loạt vào Thùng rác bằng một thao tác. Có lỗi thì làm lại riêng từng thứ còn sót để biết
+/// đích danh cái nào kẹt. Windows xử lý lần lượt, mỗi mục mất vài phần mười giây dù to hay nhỏ;
+/// chia ra nhiều thread cũng không nhanh hơn.
 fn move_to_trash(targets: &[PathBuf], res: &mut CleanResult) {
     if targets.is_empty() {
         return;
