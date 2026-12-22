@@ -35,26 +35,10 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Validate UI JavaScript syntax & i18n parity
-        shell: pwsh
+      - name: Check UI strings and drive the UI in headless Chrome
         run: |
-          Get-ChildItem ui/js/*.js | ForEach-Object { node --check $_.FullName }
-          node -e '
-            const fs = require("fs");
-            const vm = require("vm");
-            const ctx = {};
-            vm.createContext(ctx);
-            vm.runInContext(fs.readFileSync("ui/js/i18n-strings.js", "utf8") + "; this.S = STRINGS;", ctx);
-            const vi = Object.keys(ctx.S.vi).sort();
-            const en = Object.keys(ctx.S.en).sort();
-            const missingEn = vi.filter(k => !ctx.S.en[k]);
-            const missingVi = en.filter(k => !ctx.S.vi[k]);
-            if (missingEn.length || missingVi.length) {
-              console.error({ missingEn, missingVi });
-              process.exit(1);
-            }
-            console.log(`Verified ${vi.length} bilingual UI string keys.`);
-          '
+          npm run check:strings
+          npm run verify:ui
 
       - name: Validate GitHub Marketplace action.yml and server.json
         shell: pwsh

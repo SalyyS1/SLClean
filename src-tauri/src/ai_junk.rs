@@ -161,13 +161,23 @@ fn measure_path(path: &Path) -> (u64, u64) {
     (st.bytes, st.files)
 }
 
-/// Checks if a directory with a `.git` entry has uncommitted local modifications.
-/// Never fails catastrophically: if `git` is unavailable, conservatively returns `false`
-/// unless `.git` is missing.
-fn is_git_dirty(dir: &Path) -> bool {
-    let dot_git = dir.join(".git");
-    if !dot_git.exists() {
-        return false;
+/// Trạng thái git của một thư mục ứng viên.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GitState {
+    /// Không có `.git`: không phải repo/worktree.
+    NoRepo,
+    /// `git status --porcelain` chạy được và không có gì chưa commit (kể cả file chưa track).
+    Clean,
+    /// Có thay đổi chưa commit hoặc file chưa track.
+    Dirty,
+    /// Có `.git` nhưng không đọc được trạng thái: không có git, repo chính của worktree đã bị
+    /// dời/xoá, "dubious ownership"... Không biết thì không được coi là sạch.
+    Unknown,
+}
+
+fn git_state(dir: &Path) -> GitState {
+    if !dir.join(".git").exists() {
+        return GitState::NoRepo;
     }
     let mut cmd = Command::new("git");
     cmd.args(["-C", &dir.to_string_lossy(), "status", "--porcelain"]);
@@ -177,9 +187,29 @@ fn is_git_dirty(dir: &Path) -> bool {
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     match cmd.output() {
-        Ok(out) if out.status.success() => !String::from_utf8_lossy(&out.stdout).trim().is_empty(),
-        _ => false,
+        Ok(out) if out.status.success() => {
+            if String::from_utf8_lossy(&out.stdout).trim().is_empty() {
+                GitState::Clean
+            } else {
+                GitState::Dirty
+            }
+        }
+        _ => GitState::Unknown,
     }
+}
+
+/// Lần ghi mới nhất trong vài cấp đầu của một thư mục (không chỉ thời gian sửa của gốc), để
+/// một dự án vừa sửa `src\main.rs` không bị coi là bỏ trống.
+fn newest_write(dir: &Path) -> u64 {
+    crate::tree_probe::probe(dir).newest
+}
+
+/// Lời giải thích cho thư mục có `.git` mà git không đọc được.
+fn unknown_git_reason(name: &str) -> (String, String) {
+    (
+        format!("Thư mục `{name}` có `.git` nhưng không đọc được trạng thái git (thiếu git, repo chính đã dời, hoặc bị chặn quyền) — NÊN GIỮ tới khi kiểm tra tay."),
+        format!("Folder `{name}` has a `.git` but its git status could not be read (git missing, main repo moved, or ownership blocked) — KEEP until checked by hand."),
+    )
 }
 
 fn is_crash_or_debug_file(name_lower: &str) -> bool {
@@ -458,10 +488,30 @@ fn scan_worktree_children(
         }
         let name = entry.file_name().to_string_lossy().to_string();
         let (bytes, files) = measure_path(&p);
-        let modified = modified_epoch(&p);
+        let modified = newest_write(&p);
         let age_days = age_days_from(modified, now);
-        let dirty = is_git_dirty(&p);
-        let (verdict, confidence, reason_vi, reason_en, imp_vi, imp_en) = if dirty {
+        let git = git_state(&p);
+        let dirty = git == GitState::Dirty;
+        let (unk_vi, unk_en) = unknown_git_reason(&name);
+        let (verdict, confidence, reason_vi, reason_en, imp_vi, imp_en) = if git == GitState::Unknown {
+            (
+                "keep",
+                90u8,
+                unk_vi,
+                unk_en,
+                "Không xác nhận được là không còn code chưa commit.",
+                "Could not confirm there is no uncommitted work.",
+            )
+        } else if git == GitState::NoRepo {
+            (
+                "review",
+                60u8,
+                format!("Thư mục `{name}` trong worktrees không có `.git` — XEM LẠI, không xác nhận được là worktree sạch."),
+                format!("Folder `{name}` under worktrees has no `.git` — REVIEW, it cannot be confirmed as a clean worktree."),
+                "Không có git để kiểm tra thay đổi chưa lưu.",
+                "No git metadata to check for unsaved work.",
+            )
+        } else if dirty {
             (
                 "keep",
                 95u8,
@@ -652,10 +702,21 @@ fn walk_test_junk(
         // Check AI-created scratch / throwaway test folders (e.g. tmp-*, codex-test*, scratch-*)
         if SCRATCH_PREFIXES.iter().any(|pref| lower.starts_with(pref)) {
             let (bytes, files) = measure_path(&path);
-            let modified = modified_epoch(&path);
+            let modified = newest_write(&path);
             let age_days = age_days_from(modified, now);
-            let dirty = is_git_dirty(&path);
-            let (verdict, confidence, reason_vi, reason_en, imp_vi, imp_en) = if dirty {
+            let git = git_state(&path);
+            let dirty = git == GitState::Dirty;
+            let (unk_vi, unk_en) = unknown_git_reason(&name);
+            let (verdict, confidence, reason_vi, reason_en, imp_vi, imp_en) = if git == GitState::Unknown {
+                (
+                    "keep",
+                    90u8,
+                    unk_vi,
+                    unk_en,
+                    "Không xác nhận được là không còn code chưa commit.",
+                    "Could not confirm there is no uncommitted work.",
+                )
+            } else if dirty {
                 (
                     "keep",
                     94u8,
@@ -882,9 +943,10 @@ fn scan_documents_codex_junk(
         if bytes == 0 && files == 0 {
             continue;
         }
-        let modified = modified_epoch(&path);
+        let modified = newest_write(&path);
         let age_days = age_days_from(modified, now);
-        let dirty = is_git_dirty(&path);
+        let git = git_state(&path);
+        let dirty = git == GitState::Dirty;
         let marker_note = if found_markers.is_empty() {
             String::new()
         } else {
@@ -896,7 +958,17 @@ fn scan_documents_codex_junk(
             format!(" [contains {}]", found_markers.join(", "))
         };
 
-        let (verdict, confidence, reason_vi, reason_en, imp_vi, imp_en) = if dirty {
+        let (unk_vi, unk_en) = unknown_git_reason(&name);
+        let (verdict, confidence, reason_vi, reason_en, imp_vi, imp_en) = if git == GitState::Unknown {
+            (
+                "keep",
+                90u8,
+                unk_vi,
+                unk_en,
+                "Không xác nhận được là không còn code chưa commit.",
+                "Could not confirm there is no uncommitted work.",
+            )
+        } else if dirty {
             (
                 "keep",
                 94u8,
@@ -905,7 +977,7 @@ fn scan_documents_codex_junk(
                 "Xóa ngay có thể làm mất thay đổi code chưa lưu.",
                 "Deleting now may lose uncommitted edits.",
             )
-        } else if name_looks_codex_test && (age_days >= stale_days || !found_markers.is_empty()) {
+        } else if name_looks_codex_test && age_days >= stale_days {
             (
                 "safe_delete",
                 95u8,
@@ -1356,6 +1428,44 @@ mod tests {
 
         let badge = render_badge_json(&rep);
         assert_eq!(badge["label"], "slclean ai-junk");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn unreadable_git_and_fresh_projects_are_never_safe_delete() {
+        let base = std::env::temp_dir().join(format!("slclean_ai_junk_unknown_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let proj = base.join("projects/demo");
+        let fake_home = base.join("home");
+
+        // Worktree whose main repository was moved away: `.git` points at a gitdir that no longer
+        // exists, so `git status` fails. That must not read as "clean".
+        let wt = proj.join(".worktrees/orphaned");
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(wt.join(".git"), "gitdir: Z:/slclean-missing-repo/.git/worktrees/orphaned\n").unwrap();
+        std::fs::write(wt.join("work.rs"), "fn main() {}").unwrap();
+
+        // Folder under `.worktrees` without any git metadata.
+        let plain = proj.join(".worktrees/plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        std::fs::write(plain.join("notes.txt"), "x").unwrap();
+
+        // A Codex project in Documents created just now, with node_modules: recent work, not junk.
+        let docs = fake_home.join("Documents");
+        std::fs::create_dir_all(docs.join("codex-fresh-app/node_modules")).unwrap();
+        std::fs::write(docs.join("codex-fresh-app/node_modules/pkg.js"), vec![5u8; 4096]).unwrap();
+        std::fs::create_dir_all(docs.join("codex-fresh-app/src")).unwrap();
+        std::fs::write(docs.join("codex-fresh-app/src/main.ts"), "export {}").unwrap();
+
+        let rep = scan_with_options(&[base.join("projects")], &[], Some(&fake_home), 7, 1024, Some(now_epoch()));
+
+        let orphan = rep.findings.iter().find(|f| f.name == "worktree/orphaned").expect("orphaned worktree finding");
+        assert_eq!(orphan.verdict, "keep", "{orphan:?}");
+        let plain = rep.findings.iter().find(|f| f.name == "worktree/plain").expect("plain worktree finding");
+        assert_ne!(plain.verdict, "safe_delete", "{plain:?}");
+        let fresh = rep.findings.iter().find(|f| f.name == "Documents/codex-fresh-app").expect("documents finding");
+        assert_ne!(fresh.verdict, "safe_delete", "{fresh:?}");
 
         let _ = std::fs::remove_dir_all(&base);
     }

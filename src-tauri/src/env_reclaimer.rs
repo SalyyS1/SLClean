@@ -707,8 +707,7 @@ pub fn reclaim_environments(
             let req = cleaner::CleanItem {
                 id: format!("env-{idx}"),
                 paths: vec![c.path.clone()],
-                keep_root: false,
-            };
+                keep_root: false, excludes: vec![], min_age_hours: 0 };
             let res = cleaner::clean_one(&req, to_trash);
             freed_bytes += res.freed;
             removed_entries += res.removed;

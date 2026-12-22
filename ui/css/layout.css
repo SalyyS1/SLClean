@@ -1,0 +1,74 @@
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr);
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 14px/1.5 "Be Vietnam Pro", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+h1, h2, h3, p { margin: 0; font-size: inherit; }
+::-webkit-scrollbar { width: 10px; }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 5px; background: var(--muted) content-box; opacity: .5; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.stage:focus { outline: none; }
+
+/* Thanh điều hướng */
+.side { display: flex; flex-direction: column; gap: 2px; padding: 20px 12px 14px; border-right: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 8px 20px; font-weight: 600; font-size: 15px; }
+.brand img { width: 26px; height: 26px; border-radius: 7px; }
+.brand .theme { display: grid; place-items: center; width: 30px; height: 30px; margin-left: auto; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.brand .theme:hover { color: var(--ink); background: var(--sunken); }
+.nav {
+  display: flex; align-items: center; gap: 11px; padding: 9px 10px; border: 0; border-radius: 8px;
+  background: none; color: var(--muted); font: inherit; text-align: left; cursor: pointer;
+}
+.nav svg { flex: none; }
+.nav:hover { color: var(--ink); background: var(--sunken); }
+.nav[aria-current="page"] { color: var(--ink); background: var(--sunken); font-weight: 500; }
+.nav .dot { width: 7px; height: 7px; margin-left: auto; border-radius: 50%; background: var(--honey); }
+.side .gap { flex: 1; }
+
+/* Mỗi màn hình: phần đầu đứng yên, phần danh sách cuộn */
+.stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100vh; }
+.head { flex: none; padding: 26px 36px 18px; }
+.head > *, .scroll > * { max-width: 1040px; margin-inline: auto; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 36px 40px; scrollbar-gutter: stable; }
+.head { padding-right: 46px; }
+.title-row { display: flex; align-items: center; gap: 16px; min-height: 36px; }
+.title-row h1 { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+.title-row .push { margin-left: auto; display: flex; gap: 10px; align-items: center; }
+.lede { color: var(--muted); margin-top: 4px; }
+.title-row + .title-row { margin-top: 12px; }
+
+/* Màn Dọn dẹp: một con số, một nút */
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: end; }
+.hero .what { color: var(--muted); }
+.hero .total { font-size: 54px; line-height: 1.12; font-weight: 600; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
+.hero .total small { font-size: 26px; font-weight: 500; letter-spacing: -.01em; margin-left: 6px; color: var(--muted); }
+.hero .acts { display: flex; align-items: center; gap: 14px; margin-top: 14px; }
+.drives { display: grid; gap: 14px; }
+.drive { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; font-size: 13px; }
+.drive b { font-weight: 500; }
+.drive span { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.drive .meter { grid-column: 1 / -1; }
+.meter { height: 6px; border-radius: 3px; background: var(--sunken); overflow: hidden; }
+.meter i { display: block; height: 100%; width: var(--v, 0%); border-radius: 3px; background: var(--accent); }
+.meter i.low { background: var(--honey); }
+.meter.big { height: 10px; border-radius: 5px; }
+.progress { height: 2px; margin-top: 18px; background: var(--line); overflow: hidden; }
+.progress i { display: block; height: 100%; width: var(--v, 0%); background: var(--accent); transition: width .25s linear; }
+.progress.busy i { width: 30%; animation: slide 1.3s ease-in-out infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+
+@media (max-width: 1040px) {
+  .hero { grid-template-columns: minmax(0, 1fr) 230px; gap: 24px; }
+  .head { padding: 20px 34px 14px 24px; }
+  .scroll { padding-inline: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

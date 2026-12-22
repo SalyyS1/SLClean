@@ -1,0 +1,38 @@
+/* Màu lấy từ biểu tượng của app: xanh thông đậm và vàng mật ong. */
+:root {
+  --bg: #f3f5f2;
+  --panel: #ffffff;
+  --sunken: #eaeeea;
+  --raised: #ffffff;
+  --ink: #16201c;
+  --muted: #5b6963;
+  --line: #dfe5e0;
+  --accent: #1c6a4f;
+  --accent-hover: #155740;
+  --on-accent: #ffffff;
+  --honey: #c98a1f;
+  --honey-text: #8a5a09;
+  --danger: #ad3f26;
+  --shadow: 0 18px 50px rgb(16 32 26 / 18%);
+  --radius: 10px;
+  --side: 200px;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #101614;
+  --panel: #18211d;
+  --sunken: #212b27;
+  --raised: #3a4943;
+  --ink: #e5ebe7;
+  --muted: #9aa9a2;
+  --line: #2a3631;
+  --accent: #6ccaa2;
+  --accent-hover: #86d9b5;
+  --on-accent: #0c1914;
+  --honey: #e5aa48;
+  --honey-text: #e5aa48;
+  --danger: #ec8a6d;
+  --shadow: 0 18px 50px rgb(0 0 0 / 50%);
+  color-scheme: dark;
+}

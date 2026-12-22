@@ -215,10 +215,16 @@ mod tests {
                 safety: Safety::Safe,
                 keep_root: true,
                 needs_admin: false,
+                excludes: vec![],
+                min_age_hours: 0,
+                shares_links: false,
+                in_use_by: None,
             },
             bytes: 256 * 1024 * 1024,
             files: 42,
             denied: 0,
+            shared: 0,
+            recent: 0,
         }];
         let csv = render_csv(&items, &[]);
         assert!(csv.contains("\"npm <Cache>\"") || csv.contains("npm <Cache>"));

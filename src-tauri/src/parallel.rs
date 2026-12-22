@@ -6,9 +6,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-/// Số thread mặc định: đủ để bù thời gian chờ ổ đĩa mà không làm ngập nó.
+/// Số cây được đo cùng lúc; bên trong mỗi cây `tree_walk` còn chia thêm thread.
 pub fn default_workers() -> usize {
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 12)
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 4)
 }
 
 /// Áp `f` lên từng phần tử; trả kết quả theo thứ tự hoàn thành (không phải thứ tự đầu vào).

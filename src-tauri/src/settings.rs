@@ -21,6 +21,9 @@ pub struct Settings {
     pub simple_mode: bool,
     /// Ngưỡng chỗ trống tối thiểu tùy chọn (GB) để cảnh báo / kiểm tra ngân sách ổ đĩa.
     pub free_space_budget_gb: Option<u64>,
+    /// Tắt lần hỏi GitHub Releases tự động lúc mở app (lệnh kiểm tra tay vẫn chạy). Mặc định
+    /// false để người đã cài vẫn được báo bản mới như trước.
+    pub skip_update_check_on_launch: bool,
 }
 
 #[cfg(windows)]
@@ -139,6 +142,7 @@ mod tests {
             to_trash: true,
             simple_mode: true,
             free_space_budget_gb: Some(25),
+            skip_update_check_on_launch: false,
         };
         let rep = audit_settings(&s);
         assert_eq!(rep.effective_language, "en");

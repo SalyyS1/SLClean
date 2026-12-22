@@ -8,6 +8,7 @@ use crate::apps::Usage;
 use crate::catalog::{lower, Roots, Text};
 use crate::installed_apps::DesktopApp;
 use crate::store_apps::StoreApp;
+use crate::tree_probe::{idle_days, probe, Probe};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -20,9 +21,9 @@ pub struct Leftover {
     /// "appdata" | "programdata" | "programs" | "packages"
     pub area: String,
     pub note: Text,
-    /// Lần ghi cuối của thư mục (giây epoch).
+    /// Lần ghi mới nhất của thư mục hoặc bất kỳ mục nào trong vài cấp đầu bên trong (giây epoch).
     pub modified: u64,
-    /// Thư mục có exe bên trong: có thể là app portable, xem kỹ hơn.
+    /// Có exe trong vài cấp đầu của thư mục: có thể là app portable, xem kỹ hơn.
     pub has_exe: bool,
     /// Lần Windows thấy một exe trong thư mục này được mở (giây epoch); 0 = chưa từng.
     pub last_used: u64,
@@ -150,14 +151,44 @@ impl Owners {
     }
 }
 
-fn has_exe(dir: &Path) -> bool {
-    std::fs::read_dir(dir)
-        .map(|it| it.flatten().any(|e| e.path().extension().map(|x| x.eq_ignore_ascii_case("exe")).unwrap_or(false)))
-        .unwrap_or(false)
-}
-
-fn modified_epoch(p: &Path) -> u64 {
-    std::fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
+/// Gợi ý quyết định cho một thư mục thừa. Chỉ "safe_delete" khi mọi tín hiệu đều sạch: không
+/// exe ở bất kỳ cấp nào đã soi, Windows chưa từng thấy mở exe trong đó, không gì bên trong được
+/// ghi trong 30 ngày (Packages thì không cần chờ), và đã soi trọn thư mục.
+fn verdict_for(area: &str, p: &Probe, last_used: u64, age_days: u64) -> (String, Text) {
+    if p.has_exe {
+        return (
+            "review".to_string(),
+            Text::new(
+                "Có chứa file .exe bên trong (có thể là app portable bạn tải tay) — XEM LẠI trước khi xoá.",
+                "Contains .exe files (may be a standalone/portable app) — REVIEW before deleting.",
+            ),
+        );
+    }
+    if p.incomplete {
+        return (
+            "review".to_string(),
+            Text::new(
+                "Thư mục quá lớn hoặc có phần không đọc được nên không soi trọn — XEM LẠI trước khi xoá.",
+                "Folder is too large or partly unreadable to inspect fully — REVIEW before deleting.",
+            ),
+        );
+    }
+    if last_used == 0 && (area == "packages" || age_days >= 30) {
+        return (
+            "safe_delete".to_string(),
+            Text::new(
+                format!("Không thuộc app nào đang cài, không chứa .exe & không có gì được ghi trong {age_days} ngày — XÓA AN TOÀN."),
+                format!("Unclaimed by any installed app, no .exe inside & nothing written for {age_days}d — SAFE TO DELETE."),
+            ),
+        );
+    }
+    (
+        "review".to_string(),
+        Text::new(
+            "App đã gỡ nhưng thư mục mới được ghi gần đây — xem nhanh kẻo còn file cấu hình/save cần giữ.",
+            "App appears uninstalled, but folder was modified recently — inspect for config/save files first.",
+        ),
+    )
 }
 
 fn subdirs(dir: &Path) -> Vec<PathBuf> {
@@ -213,35 +244,11 @@ fn scan_area(base: &Path, area: &str, owners: &Owners, usage: &Usage, never: &[&
             continue;
         }
         let (last_used, _) = usage.under_dir(&dir);
-        let modified = modified_epoch(&dir);
-        let exe = has_exe(&dir);
+        let pr = probe(&dir);
         let now = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let age_days = if modified > 0 && now > modified { (now - modified) / 86_400 } else { 0 };
-        let (verdict, reason) = if !exe && last_used == 0 && (area == "packages" || age_days >= 30) {
-            (
-                "safe_delete".to_string(),
-                Text::new(
-                    &format!("Không thuộc app nào đang cài, không chứa .exe & đã bỏ trống {age_days} ngày — XÓA AN TOÀN."),
-                    &format!("Unclaimed by any installed app, no .exe inside & idle {age_days}d — SAFE TO DELETE."),
-                ),
-            )
-        } else if exe {
-            (
-                "review".to_string(),
-                Text::new(
-                    "Có chứa file .exe bên trong (có thể là app portable bạn tải tay) — XEM LẠI trước khi xoá.",
-                    "Contains .exe files (may be a standalone/portable app) — REVIEW before deleting.",
-                ),
-            )
-        } else {
-            (
-                "review".to_string(),
-                Text::new(
-                    "App đã gỡ nhưng thư mục mới được ghi gần đây — xem nhanh kẻo còn file cấu hình/save cần giữ.",
-                    "App appears uninstalled, but folder was modified recently — inspect for config/save files first.",
-                ),
-            )
-        };
+        let age_days = idle_days(pr.newest, now);
+        let (verdict, reason) = verdict_for(area, &pr, last_used, age_days);
+        let (modified, exe) = (pr.newest, pr.has_exe);
         out.push(Leftover {
             id: format!("left:{}", lower(&dir)),
             path: dir.clone(),
@@ -317,6 +324,17 @@ mod tests {
         for l in &list {
             println!("  [{}] {}{}", l.area, l.path.display(), if l.has_exe { "  (exe)" } else { "" });
         }
+    }
+
+    #[test]
+    fn verdict_is_safe_only_when_every_signal_is_clean() {
+        let clean = Probe { has_exe: false, newest: 1, incomplete: false };
+        assert_eq!(verdict_for("appdata", &clean, 0, 90).0, "safe_delete");
+        assert_eq!(verdict_for("packages", &clean, 0, 0).0, "safe_delete");
+        assert_eq!(verdict_for("appdata", &clean, 0, 5).0, "review", "recent write");
+        assert_eq!(verdict_for("appdata", &clean, 1_700_000_000, 90).0, "review", "Windows saw an exe launched");
+        assert_eq!(verdict_for("appdata", &Probe { has_exe: true, ..clean }, 0, 90).0, "review");
+        assert_eq!(verdict_for("packages", &Probe { incomplete: true, ..clean }, 0, 90).0, "review");
     }
 
     #[test]

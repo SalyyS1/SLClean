@@ -3,9 +3,5 @@ release/
 src-tauri/gen/
 src-tauri/target/
 scripts/shots/*.png
-!scripts/shots/slclean-real-vi.png
-!scripts/shots/slclean-real-en.png
-!scripts/shots/slclean-settings.png
-!scripts/shots/slclean-real-apps.png
-!scripts/shots/slclean-real-leftovers.png
-!scripts/shots/slclean-real-apps-components.png
+!scripts/shots/readme-vi.png
+!scripts/shots/readme-en.png
