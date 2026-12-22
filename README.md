@@ -4,7 +4,10 @@ A Windows cleaner for people who write code, play games and run AI tools on the 
 
 [Tiếng Việt](README.vi.md) · [Download](https://github.com/SalyyS1/SLClean/releases) · [Command line and CI](docs/cli-and-ci.md)
 
-![The Clean screen, shown with sample data](scripts/shots/readme-en.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/clean-en-dark.png">
+  <img src="docs/img/clean-en-light.png" alt="The Clean screen, shown with sample data">
+</picture>
 
 Open it and it starts scanning. You get one number, what can be removed right now without losing anything, and one button. If you care about the details, everything is listed underneath.
 

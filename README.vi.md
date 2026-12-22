@@ -4,7 +4,10 @@ App dọn ổ đĩa Windows cho người vừa viết code, vừa chơi game, v�
 
 [English](README.md) · [Tải về](https://github.com/SalyyS1/SLClean/releases) · [Dòng lệnh và CI](docs/cli-and-ci.md)
 
-![Màn hình Dọn dẹp, với dữ liệu mẫu](scripts/shots/readme-vi.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/clean-vi-dark.png">
+  <img src="docs/img/clean-vi-light.png" alt="Màn hình Dọn dẹp, với dữ liệu mẫu">
+</picture>
 
 Mở lên là app tự quét. Bạn thấy một con số, là phần dọn được ngay mà không mất gì, và một nút. Muốn xem kỹ thì mọi thứ được liệt kê bên dưới.
 
