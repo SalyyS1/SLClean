@@ -43,6 +43,7 @@
 .notice .sub { color: var(--muted); font-size: 13px; }
 .notice + .section { margin-top: 20px; }
 
+.empty .aside { margin-top: 22px; font-size: 13px; }
 .empty { padding: 64px 20px; text-align: center; color: var(--muted); }
 .empty h2 { color: var(--ink); font-size: 17px; font-weight: 600; }
 .empty p { max-width: 52ch; margin: 6px auto 20px; }

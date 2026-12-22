@@ -7,6 +7,7 @@
 //! nên chậm hơn — vì vậy quét chạy nền, phát dần và huỷ được.
 
 use crate::project_roots::is_under;
+use crate::volume_index::Volume;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -131,7 +132,7 @@ struct Walk<'a, P, F> {
 
 /// Đi một gốc: thu file ≥ `threshold` và cộng dồn dung lượng cho từng thư mục tổ tiên trong
 /// phạm vi `MAP_DEPTH`. `on_file` được gọi cho từng file lớn tìm thấy, để UI hiện dần.
-fn walk_root<P, F>(root: &Path, threshold: u64, excluded: &[PathBuf], cancel: &AtomicBool, walk: Walk<'_, P, F>)
+fn walk_root<P, F>(root: &Path, index: Option<&Volume>, threshold: u64, excluded: &[PathBuf], cancel: &AtomicBool, walk: Walk<'_, P, F>)
 where
     P: FnMut(&BigScan) + Send,
     F: FnMut(&BigFile) + Send,
@@ -141,7 +142,7 @@ where
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        let Ok(entries) = crate::disk_entries::list(&dir) else {
+        let Some(entries) = index.and_then(|v| v.list(&dir)).or_else(|| crate::disk_entries::list(&dir).ok()) else {
             state.lock().unwrap().out.denied += 1;
             return;
         };
@@ -314,13 +315,16 @@ th{{color:#93a89b}}code{{font-family:ui-monospace,monospace;color:#4ade80}}
 /// Quét các gốc, trả file lớn (lớn nhất trước) và bản đồ thư mục theo gốc.
 pub fn scan(roots: &[PathBuf], excluded: &[PathBuf], threshold: u64, cancel: &AtomicBool, mut on_progress: impl FnMut(&BigScan) + Send, mut on_file: impl FnMut(&BigFile) + Send) -> BigScan {
     let mut out = BigScan::default();
+    // Chỉ đáng đọc bảng file khi đi cả ổ. Đọc mọi ổ cùng lúc cho đỡ phải chờ.
+    let whole: Vec<&PathBuf> = roots.iter().filter(|r| is_drive_root(r)).collect();
+    let indexes: HashMap<&PathBuf, Volume> = crate::parallel::map(whole, 4, |r| Some((r, Volume::of(r)?))).into_iter().flatten().collect();
     for root in roots {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
         let mut totals: HashMap<PathBuf, (u64, u64)> = HashMap::new();
         let walk = Walk { out: &mut out, totals: &mut totals, seen_ids: HashSet::new(), since_report: 0, on_progress: &mut on_progress, on_file: &mut on_file };
-        walk_root(root, threshold, excluded, cancel, walk);
+        walk_root(root, indexes.get(root), threshold, excluded, cancel, walk);
         if let Some(node) = build_tree(root, &totals) {
             out.map.push(node);
         }
